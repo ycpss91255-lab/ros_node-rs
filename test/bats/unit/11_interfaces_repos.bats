@@ -2,29 +2,60 @@
 # Issue #9: interface packages pinned by tag in interfaces.repos and
 # built in the image. rust-base ships the build step as a script,
 #
-#   interfaces-build <repos file> [<workspace>]
+#   interfaces-build <repos file> <packages file> [<workspace>]
 #
 # which checks that every entry's version is a tag on its remote, then
-# vcs-imports the entries into <workspace>/src and colcon-builds them into
-# <workspace>/install (default workspace /opt/interfaces, the tree the
-# images source).
+# vcs-imports the entries into <workspace>/src and colcon-builds only the
+# packages listed in <packages file> (one name per line, # comments) and
+# their dependencies (--packages-up-to) into <workspace>/install (default
+# workspace /opt/interfaces, the tree the images source). A listed package
+# missing from the imported sources, or a non-empty repos file with no
+# packages listed, fails.
 #
-# No network: the fixture interface package (test/fixtures/rs_fixture_msgs,
-# one .msg) is turned into a local git repo with a tag, and the repos files
-# point at it with a file:// URL. Everything is written under RS_WS.
+# No network: a local git repo with a tag holds two packages, the fixture
+# interface package (test/fixtures/rs_fixture_msgs, one .msg) and
+# rs_fixture_broken, a non-msgs package whose build always fails (it
+# depends on a package that does not exist), standing in for the rest of a
+# repo like pipeline_scheduler. The broken package is written here, not
+# under test/fixtures, where the custom-msg specs colcon-build everything.
+# The repos files point at the repo with a file:// URL. Everything is
+# written under RS_WS.
 
 IFACE_DIR="${RS_WS:-/tmp/rs_ws}/interfaces"
 IFACE_REMOTE="${IFACE_DIR}/remote/fixture_iface"
 IFACE_TAG="v0.0.1"
 IFACE_ENTRY="fixture_iface"
+IFACE_BROKEN="rs_fixture_broken"
 
-# A local git repo holding the fixture package: branch main, tag v0.0.1.
+# A local git repo holding rs_fixture_msgs and rs_fixture_broken: branch
+# main, tag v0.0.1.
 iface_make_remote() {
   if [[ -d "${IFACE_REMOTE}/.git" ]]; then
     return 0
   fi
-  mkdir -p "${IFACE_REMOTE}"
-  cp -a "${RS_FIXTURES}/rs_fixture_msgs/." "${IFACE_REMOTE}/"
+  mkdir -p "${IFACE_REMOTE}/rs_fixture_msgs" "${IFACE_REMOTE}/${IFACE_BROKEN}"
+  cp -a "${RS_FIXTURES}/rs_fixture_msgs/." "${IFACE_REMOTE}/rs_fixture_msgs/"
+  cat >"${IFACE_REMOTE}/${IFACE_BROKEN}/package.xml" <<EOF
+<?xml version="1.0"?>
+<package format="3">
+  <name>${IFACE_BROKEN}</name>
+  <version>0.0.0</version>
+  <description>Spec fixture: a package whose build always fails.</description>
+  <maintainer email="noreply@example.com">ros_node-rs</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rs_fixture_no_such_package</depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
+EOF
+  cat >"${IFACE_REMOTE}/${IFACE_BROKEN}/CMakeLists.txt" <<EOF
+cmake_minimum_required(VERSION 3.8)
+project(${IFACE_BROKEN})
+find_package(rs_fixture_no_such_package REQUIRED)
+message(FATAL_ERROR "${IFACE_BROKEN} must never be built")
+EOF
   local -a g=(git -C "${IFACE_REMOTE}" -c user.name=spec -c user.email=spec@example.invalid)
   "${g[@]}" init -q -b main
   "${g[@]}" add -A
@@ -43,7 +74,16 @@ repositories:
 EOF
 }
 
-# Build the tag-pinned repos file once per run; status + log land next to
+# iface_packages <file> [names...]: a packages file listing <names>.
+iface_packages() {
+  local f="$1"
+  shift
+  printf '# spec packages file\n' >"${f}"
+  printf '%s\n' "$@" >>"${f}"
+}
+
+# Build the tag-pinned repos file (packages: rs_fixture_msgs only) once
+# per run; status + log land next to
 # the workspace for the specs below.
 iface_build_tag_once() {
   local ws="${IFACE_DIR}/tag_ws"
@@ -51,8 +91,10 @@ iface_build_tag_once() {
     mkdir -p "${IFACE_DIR}"
     iface_make_remote
     iface_repos "${IFACE_DIR}/tag.repos" "${IFACE_TAG}"
+    iface_packages "${IFACE_DIR}/msgs.packages" rs_fixture_msgs
     local rc=0
-    interfaces-build "${IFACE_DIR}/tag.repos" "${ws}" >"${ws}.log" 2>&1 || rc=$?
+    interfaces-build "${IFACE_DIR}/tag.repos" "${IFACE_DIR}/msgs.packages" "${ws}" \
+      >"${ws}.log" 2>&1 || rc=$?
     echo "${rc}" >"${ws}.status"
   fi
 }
@@ -89,7 +131,8 @@ setup() {
 @test "a branch as version is rejected, naming the entry and the version" {
   iface_make_remote
   iface_repos "${IFACE_DIR}/branch.repos" main
-  run interfaces-build "${IFACE_DIR}/branch.repos" "${IFACE_DIR}/branch_ws"
+  iface_packages "${IFACE_DIR}/msgs.packages" rs_fixture_msgs
+  run interfaces-build "${IFACE_DIR}/branch.repos" "${IFACE_DIR}/msgs.packages" "${IFACE_DIR}/branch_ws"
   echo "${output}"
   [ "${status}" -ne 0 ]
   grep -q "${IFACE_ENTRY}" <<<"${output}"
@@ -103,7 +146,8 @@ setup() {
   local sha
   sha="$(git -C "${IFACE_REMOTE}" rev-parse HEAD)"
   iface_repos "${IFACE_DIR}/sha.repos" "${sha}"
-  run interfaces-build "${IFACE_DIR}/sha.repos" "${IFACE_DIR}/sha_ws"
+  iface_packages "${IFACE_DIR}/msgs.packages" rs_fixture_msgs
+  run interfaces-build "${IFACE_DIR}/sha.repos" "${IFACE_DIR}/msgs.packages" "${IFACE_DIR}/sha_ws"
   echo "${output}"
   [ "${status}" -ne 0 ]
   grep -q "${IFACE_ENTRY}" <<<"${output}"
@@ -111,9 +155,52 @@ setup() {
   [ ! -e "${IFACE_DIR}/sha_ws/src/${IFACE_ENTRY}" ]
 }
 
-@test "an empty repos file builds, and its install tree can be sourced" {
+@test "the tag-pinned build has only the listed package, not the repo's other one" {
+  iface_build_tag_once
+  [ "$(cat "${IFACE_DIR}/tag_ws.status")" = "0" ] || { cat "${IFACE_DIR}/tag_ws.log"; false; }
+  ls "${IFACE_DIR}/tag_ws/install"
+  [ -d "${IFACE_DIR}/tag_ws/install/rs_fixture_msgs" ]
+  [ ! -e "${IFACE_DIR}/tag_ws/install/${IFACE_BROKEN}" ]
+}
+
+@test "a listed package missing from the imported sources fails, naming it" {
+  iface_make_remote
+  iface_repos "${IFACE_DIR}/tag.repos" "${IFACE_TAG}"
+  iface_packages "${IFACE_DIR}/missing.packages" rs_fixture_msgs rs_fixture_not_in_repo
+  run interfaces-build "${IFACE_DIR}/tag.repos" "${IFACE_DIR}/missing.packages" "${IFACE_DIR}/missing_ws"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  grep -q 'rs_fixture_not_in_repo' <<<"${output}"
+}
+
+@test "a non-empty repos file with an empty packages file fails, naming the packages file" {
+  iface_make_remote
+  iface_repos "${IFACE_DIR}/tag.repos" "${IFACE_TAG}"
+  : >"${IFACE_DIR}/none.packages"
+  run interfaces-build "${IFACE_DIR}/tag.repos" "${IFACE_DIR}/none.packages" "${IFACE_DIR}/none_ws"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  # The message names the packages file that lists nothing.
+  grep -q 'none.packages' <<<"${output}"
+  [ ! -e "${IFACE_DIR}/none_ws/install/rs_fixture_msgs" ]
+}
+
+@test "a non-empty repos file with a comments-only packages file fails, naming the packages file" {
+  iface_make_remote
+  iface_repos "${IFACE_DIR}/tag.repos" "${IFACE_TAG}"
+  iface_packages "${IFACE_DIR}/comments.packages"
+  run interfaces-build "${IFACE_DIR}/tag.repos" "${IFACE_DIR}/comments.packages" "${IFACE_DIR}/comments_ws"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  # The message names the packages file that lists nothing.
+  grep -q 'comments.packages' <<<"${output}"
+  [ ! -e "${IFACE_DIR}/comments_ws/install/rs_fixture_msgs" ]
+}
+
+@test "an empty repos file with an empty packages file builds, and its install tree can be sourced" {
   : >"${IFACE_DIR}/empty.repos"
-  run interfaces-build "${IFACE_DIR}/empty.repos" "${IFACE_DIR}/empty_ws"
+  : >"${IFACE_DIR}/empty.packages"
+  run interfaces-build "${IFACE_DIR}/empty.repos" "${IFACE_DIR}/empty.packages" "${IFACE_DIR}/empty_ws"
   echo "${output}"
   [ "${status}" -eq 0 ]
   run bash -c 'source "$1/install/setup.bash"' bash "${IFACE_DIR}/empty_ws"
@@ -121,9 +208,10 @@ setup() {
   [ "${status}" -eq 0 ]
 }
 
-@test "the template's interfaces.repos (comments only) builds, and its install tree can be sourced" {
+@test "the template's interfaces.repos + interfaces.packages (comments only) build, and the install tree can be sourced" {
   [ -f "${RS_SRC}/interfaces.repos" ]
-  run interfaces-build "${RS_SRC}/interfaces.repos" "${IFACE_DIR}/template_ws"
+  [ -f "${RS_SRC}/interfaces.packages" ]
+  run interfaces-build "${RS_SRC}/interfaces.repos" "${RS_SRC}/interfaces.packages" "${IFACE_DIR}/template_ws"
   echo "${output}"
   [ "${status}" -eq 0 ]
   run bash -c 'source "$1/install/setup.bash"' bash "${IFACE_DIR}/template_ws"

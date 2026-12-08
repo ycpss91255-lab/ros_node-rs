@@ -85,3 +85,17 @@ dockerfile_lines_by_stage() {
   run dockerfile_lines_by_stage
   ! grep -E '^rust-base [[:space:]]*COPY .*interfaces\.repos' <<<"${output}"
 }
+
+@test "a stage in devel's FROM chain COPYs interfaces.packages and passes it to interfaces-build" {
+  local chain lines
+  chain="$(stage_chain devel)"
+  lines="$(dockerfile_lines_by_stage)"
+  local s copy_ok=0 run_ok=0
+  while read -r s; do
+    grep -qE "^${s} [[:space:]]*COPY .*interfaces\.packages" <<<"${lines}" && copy_ok=1
+    grep -qE "^${s} [[:space:]]*RUN .*interfaces-build.*interfaces\.packages" <<<"${lines}" && run_ok=1
+  done <<<"${chain}"
+  echo "COPY interfaces.packages: ${copy_ok}, RUN interfaces-build ... interfaces.packages: ${run_ok}"
+  [ "${copy_ok}" -eq 1 ]
+  [ "${run_ok}" -eq 1 ]
+}

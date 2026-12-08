@@ -46,3 +46,35 @@ readme_interfaces_section() {
   grep -q 'interfaces.repos' <<<"${output}"
   grep -q 'modules/<name>/' <<<"${output}"
 }
+
+# interfaces.packages (beside interfaces.repos): the packages to build, one
+# per line. A repo like pipeline_scheduler holds more than its msgs
+# package, so only the listed packages (and their dependencies) are built.
+
+@test "the template's interfaces.repos example also shows pipeline_scheduler" {
+  [ -f "${RS_SRC}/interfaces.repos" ]
+  grep -qE '^[[:space:]]*#.*pipeline_scheduler' "${RS_SRC}/interfaces.repos"
+}
+
+@test "interfaces.packages exists at the repo root" {
+  [ -f "${RS_SRC}/interfaces.packages" ]
+}
+
+@test "the template's interfaces.packages has only comments and blank lines" {
+  [ -f "${RS_SRC}/interfaces.packages" ]
+  run grep -vE '^[[:space:]]*(#.*)?$' "${RS_SRC}/interfaces.packages"
+  echo "non-comment lines: ${output:-<none>}"
+  [ -z "${output}" ]
+}
+
+@test "the template's interfaces.packages example lists vision_interfaces and pipeline_scheduler_msgs" {
+  [ -f "${RS_SRC}/interfaces.packages" ]
+  grep -qE '^[[:space:]]*#[[:space:]]*vision_interfaces[[:space:]]*$' "${RS_SRC}/interfaces.packages"
+  grep -qE '^[[:space:]]*#[[:space:]]*pipeline_scheduler_msgs[[:space:]]*$' "${RS_SRC}/interfaces.packages"
+}
+
+@test "README interface packages section explains interfaces.packages" {
+  run readme_interfaces_section
+  echo "${output}"
+  grep -q 'interfaces.packages' <<<"${output}"
+}
