@@ -19,6 +19,9 @@ jobs:
     uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
     with:
       image_name: ros_node-rs
+      # D15: amd64 + arm64. base maps each to a native GitHub-hosted runner
+      # (linux/arm64 -> ubuntu-24.04-arm, free for public repos).
+      platforms: linux/amd64,linux/arm64
 
   call-release:
     needs: call-docker-build
