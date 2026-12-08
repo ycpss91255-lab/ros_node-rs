@@ -1,0 +1,191 @@
+#!/usr/bin/env bats
+# Issue #1, second slice, step 4: readiness and health check (Q6 decision
+# on ros_node-rs#1; doc/node-spec.md, "就緒與健康檢查").
+#
+#   - node_ros::ready: at start the node deletes its old ready file; once
+#     initialisation (parameters, endpoints, core) is done it writes the
+#     ready file with its PID; on a normal exit it deletes it.
+#   - Ready file: <dir>/<node full name without the leading /, other /
+#     replaced by .>, e.g. /t/ros_node -> t.ros_node. <dir> is
+#     $ROS_NODE_READY_DIR, or /tmp/ros_node_ready when unset (a runtime
+#     convention, not a ROS parameter).
+#   - Check command: bin target node_ready of node_ros,
+#     `node_ready <node full name>`: 0 when the ready file exists and its
+#     PID is alive, non-zero otherwise; 2 and a usage text without argument.
+#
+# Every command runs under a timeout. Node helpers: node_helper.bash.
+
+READY_NAME=t.ros_node
+
+setup_file() {
+  load test_helper
+  load node_helper
+  rs_node_build_once
+}
+
+setup() {
+  load test_helper
+  load node_helper
+  node_setup 210
+  READY_BIN="${NODE_WS}/install/node_ros/lib/node_ros/node_ready"
+  export ROS_NODE_READY_DIR="${BATS_TEST_TMPDIR}/ready"
+  mkdir -p "${ROS_NODE_READY_DIR}"
+  READY_FILE="${ROS_NODE_READY_DIR}/${READY_NAME}"
+  SLEEP_PID=""
+}
+
+teardown() {
+  [[ -z "${SLEEP_PID}" ]] || kill -KILL "${SLEEP_PID}" 2>/dev/null || true
+  node_teardown
+}
+
+# Fail unless the build installed node_ready.
+require_ready_bin() {
+  require_build || return 1
+  [[ -x "${READY_BIN}" ]] || { echo "not installed: ${READY_BIN}"; return 1; }
+}
+
+# ready_check [args...]: run node_ready under a timeout (bats `run`).
+ready_check() {
+  run timeout --signal=INT --kill-after=5 10 "${READY_BIN}" "$@"
+  echo "node_ready $*: exit=${status} ${output}"
+}
+
+# PID of the running ros_node process (not ros2 run / ros2 launch).
+node_proc_pid() {
+  pgrep -f -- '/lib/node_ros/ros_node( |$)' | head -n 1
+}
+
+# wait_ready: poll node_ready /t/ros_node until it returns 0 (~30 s).
+wait_ready() {
+  for _ in $(seq 1 30); do
+    if ! alive "${NODE_PID}"; then
+      echo "node exited early"
+      dump_node_log
+      return 1
+    fi
+    timeout --kill-after=5 10 "${READY_BIN}" /t/ros_node >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  echo "node_ready /t/ros_node did not return 0 within 30 s"
+  ls -la "${ROS_NODE_READY_DIR}"
+  dump_node_log
+  return 1
+}
+
+# alive <pid>: the process exists and is not a zombie (a background job
+# of this shell, or an orphan in a container without a reaping init, stays
+# a zombie after it exits; kill -0 still succeeds on it).
+alive() {
+  local st
+  st="$(ps -o stat= -p "$1" 2>/dev/null)"
+  [[ -n "${st}" && "${st}" != Z* ]]
+}
+
+# wait_gone <pid>: wait (~20 s) until the process has exited.
+wait_gone() {
+  for _ in $(seq 1 40); do
+    alive "$1" || return 0
+    sleep 0.5
+  done
+  echo "process $1 still running"
+  return 1
+}
+
+# A param file without processing.prefix (initialisation fails).
+partial_params() {
+  local out="${BATS_TEST_TMPDIR}/partial.param.yaml"
+  python3 -c '
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+del d["/**"]["ros__parameters"]["processing"]["prefix"]
+yaml.safe_dump(d, open(sys.argv[2], "w"))
+' "$(repo_params)" "${out}"
+  echo "${out}"
+}
+
+@test "node_ready is the bin target node_ready, installed in lib/node_ros" {
+  require_ready_bin
+}
+
+@test "node_ready without an argument: exit 2 and a usage text" {
+  require_ready_bin
+  ready_check
+  [ "${status}" -eq 2 ]
+  grep -qiE 'usage|用法' <<<"${output}"
+}
+
+@test "node not started: node_ready /t/ros_node is non-zero" {
+  require_ready_bin
+  ready_check /t/ros_node
+  [ "${status}" -ne 0 ]
+  [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node_ready timed out"; false; }
+}
+
+@test "after ros2 launch: node_ready returns 0 within 30 s; the ready file holds the node's PID" {
+  require_ready_bin
+  start_launch
+  wait_ready
+  local pid content
+  pid="$(node_proc_pid)"
+  content="$(cat "${READY_FILE}")"
+  echo "ready file ${READY_FILE}: [${content}] ros_node pid: [${pid}]"
+  [ -n "${pid}" ]
+  [ "$(tr -d '[:space:]' <<<"${content}")" = "${pid}" ]
+  # Also through ros2 run, as the healthcheck docs show it.
+  run timeout --signal=INT --kill-after=5 20 ros2 run node_ros node_ready /t/ros_node
+  echo "ros2 run node_ros node_ready /t/ros_node: exit=${status} ${output}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "stale ready file with a live PID, failing initialisation: node deletes it, node_ready non-zero" {
+  require_ready_bin
+  sleep 300 &
+  SLEEP_PID=$!
+  echo "${SLEEP_PID}" >"${READY_FILE}"
+  local params
+  params="$(partial_params)"
+  start_run --params-file "${params}"
+  wait_gone "${NODE_PID}" || { dump_node_log; false; }
+  dump_node_log
+  ready_check /t/ros_node
+  [ "${status}" -ne 0 ]
+  [ ! -e "${READY_FILE}" ] || { echo "stale ready file still there: $(cat "${READY_FILE}")"; false; }
+}
+
+@test "SIGINT: the node exits normally and deletes its ready file" {
+  require_ready_bin
+  start_run --params-file "$(repo_params)"
+  wait_ready
+  local pid
+  pid="$(node_proc_pid)"
+  [ -n "${pid}" ]
+  [ -e "${READY_FILE}" ]
+  kill -INT "${pid}"
+  wait_gone "${pid}"
+  [ ! -e "${READY_FILE}" ] || { echo "ready file left after SIGINT: $(cat "${READY_FILE}")"; dump_node_log; false; }
+}
+
+@test "SIGKILL: the ready file stays, but node_ready is non-zero" {
+  require_ready_bin
+  start_run --params-file "$(repo_params)"
+  wait_ready
+  local pid
+  pid="$(node_proc_pid)"
+  [ -n "${pid}" ]
+  kill -KILL "${pid}"
+  wait_gone "${pid}"
+  [ -e "${READY_FILE}" ] || { echo "ready file gone after SIGKILL (nothing could delete it)"; false; }
+  ready_check /t/ros_node
+  [ "${status}" -ne 0 ]
+  [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node_ready timed out"; false; }
+}
+
+@test "ROS_NODE_READY_DIR unset: the ready file is /tmp/ros_node_ready/t.ros_node" {
+  require_ready_bin
+  unset ROS_NODE_READY_DIR
+  rm -f "/tmp/ros_node_ready/${READY_NAME}"
+  start_run --params-file "$(repo_params)"
+  wait_ready
+  [ -e "/tmp/ros_node_ready/${READY_NAME}" ] || { echo "no /tmp/ros_node_ready/${READY_NAME}"; ls -la /tmp/ros_node_ready; false; }
+}

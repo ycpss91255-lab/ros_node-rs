@@ -164,23 +164,32 @@ else
 	fail "cannot check param example: missing heading '## $PRM'"
 fi
 
-# --- 10. 待確認 only holds Q6 (health check command form) --------------------
+# --- 10. 待確認 has no open item (Q6 decided on ros_node-rs#1) -------------
+# The section may stay (e.g. saying nothing is open) or go, but it must not
+# list any item.
 TBD='待確認'
 if has_heading "$TBD"; then
-	tbd_body=$(section "$TBD" | cut -d: -f2-)
-	items=$(printf '%s\n' "$tbd_body" | grep -E '^[[:space:]]*([0-9]+\.|[-*+])[[:space:]]')
+	items=$(section "$TBD" | cut -d: -f2- | grep -E '^[[:space:]]*([0-9]+\.|[-*+])[[:space:]]')
 	n_items=$(printf '%s\n' "$items" | grep -c .)
-	[ "$n_items" -eq 1 ] ||
-		fail "section '## $TBD' should have exactly 1 list item (Q6 health check), has $n_items"
-	printf '%s\n' "$items" | grep -qF '健康檢查' ||
-		fail "section '## $TBD': no list item about 健康檢查 (Q6)"
-	for kw in remap QoS launch distro; do
-		if printf '%s\n' "$tbd_body" | grep -qiF "$kw"; then
-			fail "section '## $TBD' still mentions decided item '$kw'"
+	[ "$n_items" -eq 0 ] ||
+		fail "section '## $TBD' should list no open item (Q6 is decided), has $n_items: $items"
+fi
+
+# --- 11. readiness section records the Q6 decision --------------------------
+RDY='就緒與健康檢查'
+if has_heading "$RDY"; then
+	rdy_body=$(section "$RDY" | cut -d: -f2-)
+	for kw in node_ready ROS_NODE_READY_DIR PID; do
+		printf '%s\n' "$rdy_body" | grep -qF "$kw" ||
+			fail "section '## $RDY' does not mention '$kw' (Q6 decision)"
+	done
+	for kw in 尚未決定 待確認; do
+		if printf '%s\n' "$rdy_body" | grep -qF "$kw"; then
+			fail "section '## $RDY' still says '$kw' (Q6 is decided)"
 		fi
 	done
 else
-	fail "missing heading '## $TBD'"
+	fail "cannot check readiness decision: missing heading '## $RDY'"
 fi
 
 # --- result -----------------------------------------------------------------
