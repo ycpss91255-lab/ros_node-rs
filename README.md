@@ -76,7 +76,18 @@ start_period = "30s"
 
 1. 在 GitHub 上按 **Use this template** 建立新 repo，clone 下來後先跑 `just test`，確認全部通過。
 2. 改 repo 名稱：`setup.toml` 的 `[[image.rules]] rule = "string:ros_node-rs"`，以及 `.github/workflows/main.yaml` 裡的 `image_name`、`archive_name_prefix`。`publish-rust-base` job 發布的是共用映像，node repo 不需要。
-3. 把範例 node `ros_node` 改成你的 node 名稱 `<node>`（ROS 套件名稱維持 `node_ros`）：
+3. 套件名稱在整個系統裡不能重複：把核心 crate `node_core` 改名為 `<module>_core`、ROS 套件（也是 crate）`node_ros` 改名為 `<module>_ros`。要改的檔案：
+   - `Cargo.toml`：`[workspace.dependencies]` 的 `node_core`。
+   - `core/Cargo.toml`：`[package] name`。
+   - `ros/Cargo.toml`：`[package] name`、對 `node_core` 的依賴。
+   - `ros/package.xml`：`<name>`。
+   - `ros/src`（`main.rs`、`lib.rs`、`bin/node_ready.rs` 與模組的 doc 範例）、`core/tests`、`ros/tests` 裡的 `use node_core::…`／`use node_ros::…` 與 `node_ros::…` 路徑。
+   - `launch/ros_node.launch.xml`：`find-pkg-share` 與 `<node pkg=…>`。
+   - `test/package_names.sh`：`PKG=<module>_ros`、`CORE=<module>_core`（測試只從這裡取套件名稱）。
+   - `test/fixtures/topic_probe` 不用改：它的 `Cargo.toml` 寫 `@PKG@`，測試建置時換成 `PKG`。
+   - `Cargo.lock`：改完後在 devel 容器裡跑 `cargo update --workspace` 重新產生（`just build`、`just test`、`just lint` 都用 `--locked`，lock 裡還是舊名稱會失敗）。
+   - 文件裡的指令範例（本 README、`doc/node-spec.md` 的 `ros2 run node_ros …` 等）一併更新。
+4. 把範例 node `ros_node` 改成你的 node 名稱 `<node>`：
    - `ros/Cargo.toml` 的 `[[bin]] name`，`ros/src/main.rs` 的 `NODE_NAME`。
    - `config/ros_node.param.yaml`、`schema/ros_node.schema.json`、`launch/ros_node.launch.xml` 改名為 `<node>.*`，並更新 launch 檔裡的 `exec`、`name` 和參數檔路徑。
    - `ros/share/config/` 底下每個參數檔要有一個同名的 symlink（cargo ament-build 只安裝這裡的檔案）：
@@ -84,8 +95,8 @@ start_period = "30s"
      ln -s ../../../config/<node>.param.yaml ros/share/config/<node>.param.yaml
      ```
      舊的 `ros/share/config/ros_node.param.yaml` 要刪掉。
-4. 把 `core/` 的範例處理（`Prefixer`）換成你的核心邏輯，參數和 port 照 [doc/node-spec.md](doc/node-spec.md) 加進參數檔與 schema。
-5. `test/` 裡的測試是針對範例 node 和 repo 名稱寫的：照 TDD 先把測試改成新的名稱和行為，再改程式，最後 `just test`、`just lint` 都要通過。
+5. 把 `core/` 的範例處理（`Prefixer`）換成你的核心邏輯，參數和 port 照 [doc/node-spec.md](doc/node-spec.md) 加進參數檔與 schema。
+6. `test/` 裡的測試是針對範例 node 和 repo 名稱寫的：照 TDD 先把測試改成新的名稱和行為，再改程式，最後 `just test`、`just lint` 都要通過。
 
 ## 共用映像
 
