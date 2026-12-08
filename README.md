@@ -124,19 +124,37 @@ CI 在 main 上發布 `ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base`（linu
 
 ## 介面套件
 
-自訂訊息（例如 `vision_interfaces`）用固定 tag 的原始碼，和 node 放在同一個 colcon workspace 一起建置；映像裡的 rosidl_generator_rs 會產生 Rust 型別。
+自訂訊息（例如 `vision_interfaces`）用固定 tag 的原始碼，在映像建置時建好；映像裡的 rosidl_generator_rs 會產生 Rust 型別。要用哪些介面套件寫在 Dockerfile 旁的兩個檔案：單一 node 的 repo 放在 repo 根目錄，pool repo 放在各 module 的 `modules/<name>/`。
 
-```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/ycpss91255-lab/vision_interfaces.git src/vision_interfaces
+- `interfaces.repos`：vcstool 格式，每個 repo 的 `version` 必須是遠端的 tag，寫 branch 或 commit 會讓建置失敗。
+- `interfaces.packages`：要建置的套件，一行一個，`#` 開頭是註解。只會建置列出的套件和它們的依賴（一個 repo 可能不只有 msgs 套件）；`interfaces.repos` 有內容時至少要列一個。
+
+```yaml
+# interfaces.repos
+repositories:
+  vision_interfaces:
+    type: git
+    url: https://github.com/ycpss91255-lab/vision_interfaces.git
+    version: v0.1.0
+  pipeline_scheduler:
+    type: git
+    url: https://github.com/ycpss91255-lab/pipeline_scheduler.git
+    version: v0.1.1
 ```
+
+```text
+# interfaces.packages
+vision_interfaces
+pipeline_scheduler_msgs
+```
+
+範本附的兩個檔案只有註解範例，空的也能建置。`just build` 時映像裡的 `interfaces-build`（rust-base 內建）會 `vcs import` 再 `colcon build --packages-up-to` 到 `/opt/interfaces/install`；devel、devel-test 與測試都會 source 它。
 
 使用的套件在 `package.xml` 加上 `<depend>vision_interfaces</depend>`，Cargo 依賴 `ros-env = "0.3"`，程式裡：
 
 ```rust
 use ros_env::vision_interfaces;
 ```
-
-然後 `source /opt/ros/humble/setup.bash && colcon build`。
 
 ## QoS 注意事項
 

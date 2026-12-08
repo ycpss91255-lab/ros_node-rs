@@ -44,3 +44,14 @@
 #
 #   # A one-time bringup step (create a runtime dir, wait on a device).
 #   mkdir -p "${HOME}/.cache/myapp"
+
+# ros_node-rs: the interface packages the image built from interfaces.repos
+# (/opt/interfaces/install, see the Dockerfile's devel stage), sourced so
+# the workload and its tools find them. Over ROS: the tree's setup.bash
+# sources the ROS underlay it was built against.
+if [[ -f /opt/interfaces/install/setup.bash ]]; then
+  set +u
+  # shellcheck disable=SC1091
+  source /opt/interfaces/install/setup.bash --
+  set -u
+fi

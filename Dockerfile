@@ -313,6 +313,8 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get dist-upgrade -y \
         && \
     /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
         python3-pip \
+        python3-vcstool \
+        git \
         "ros-${ROS_DISTRO}-rosidl-generator-rs" \
         && \
     apt-get clean && \
@@ -371,6 +373,14 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
 # Lock-less resolution (a downstream colcon build, the test fixture) picks
 # crates that support the image's Rust instead of failing on newer MSRVs.
 ENV CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS="fallback"
+
+# Interface packages pinned by tag (issue #9): interfaces-build
+# <repos file> <packages file> [<workspace>] checks every version is a tag
+# on its remote, vcs-imports the repos and colcon-builds the listed
+# packages into <workspace>/install (default /opt/interfaces). rust-base
+# ships only the script; each consumer brings its own interfaces.repos +
+# interfaces.packages (see the devel stage).
+COPY --chmod=0755 script/interfaces-build.sh /usr/local/bin/interfaces-build
 
 # ros:<distro> sets ENTRYPOINT ["/ros_entrypoint.sh"]; clear it, the
 # consumer decides how its container starts.
@@ -453,6 +463,16 @@ ARG CONFIG_SRC="config"
 #     apt-get clean && \
 #     rm -rf /var/lib/apt/lists/* && \
 #     dpkg-query -W > /usr/local/share/base/packages.txt
+
+# ros_node-rs: the repo's interface packages (interfaces.repos, pinned by
+# tag, and the packages to build from them in interfaces.packages) built
+# into /opt/interfaces/install, which the bringup and the test helper
+# source. Both files commented out build an empty, sourceable tree. Kept
+# early in the stage so editing config or code does not rebuild them.
+COPY interfaces.repos interfaces.packages /opt/interfaces/
+RUN interfaces-build /opt/interfaces/interfaces.repos \
+        /opt/interfaces/interfaces.packages /opt/interfaces && \
+    rm -rf /opt/interfaces/build /opt/interfaces/log
 
 # The repo's BRINGUP -- not the container ENTRYPOINT. base's orchestrator
 # (below) is, and it SOURCES this file, so it holds only the repo's own
