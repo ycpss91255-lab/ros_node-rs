@@ -36,6 +36,7 @@ done
 
 # Blank comments and literals, then report matching lines.
 # State carried across lines: block-comment depth, open string (normal / raw).
+# shellcheck disable=SC2016 # awk program, not shell: $0 etc. are awk's
 AWK='
 function reset() { depth = 0; instr = 0; raw = -1 }
 FNR == 1 { reset() }

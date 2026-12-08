@@ -10,10 +10,16 @@ import json
 import os
 import sys
 
-import jsonschema
-import yaml
-
 OK, INVALID, ERROR = 0, 1, 2
+
+# A missing dependency is a tool error (2), not a schema violation (1).
+try:
+    import jsonschema
+    import yaml
+except ImportError as e:
+    print("param_schema: %s (needs PyYAML and jsonschema;"
+          " run in the devel-test image)" % e, file=sys.stderr)
+    sys.exit(ERROR)
 
 
 def err(msg):
