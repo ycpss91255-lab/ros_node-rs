@@ -362,6 +362,40 @@ ARG CONFIG_SRC="config"
 #     rm -rf /var/lib/apt/lists/* && \
 #     dpkg-query -W > /usr/local/share/base/packages.txt
 
+# ros_node-rs: Rust bindings for ROS interfaces (rosidl_generator_rs) and
+# the colcon plugins that build ament_cargo packages. dist-upgrade so the
+# ROS debs (std_msgs, rcl_interfaces, ...) carry their generated rust/.
+# ROS_DISTRO comes from the ros:<distro> base image.
+RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get dist-upgrade -y \
+        -o Dpkg::Options::="--force-confdef" \
+        -o Dpkg::Options::="--force-confold" \
+        && \
+    /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
+        python3-pip \
+        "ros-${ROS_DISTRO}-rosidl-generator-rs" \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    pip3 install --no-cache-dir colcon-cargo colcon-ros-cargo && \
+    dpkg-query -W > /usr/local/share/base/packages.txt
+
+# Rust toolchain at an absolute /opt path (see the CONVENTION note below),
+# owned by the image user so cargo can write its registry cache. 1.85 is
+# rclrs 0.8's MSRV. rustup-init picks the host triple, so amd64 and arm64
+# both work. cargo-ament-build is what colcon-ros-cargo invokes.
+ARG RUST_VERSION="1.85.0"
+ENV RUSTUP_HOME="/opt/rust/rustup" \
+    CARGO_HOME="/opt/rust/cargo"
+ENV PATH="${CARGO_HOME}/bin:${PATH}"
+# hadolint tracks SHELL per stage; the sys stage's pipefail is not seen here.
+SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+        sh -s -- -y --no-modify-path --profile minimal \
+            --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy && \
+    cargo install --locked cargo-ament-build && \
+    rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
+    chown -R "${USER}":"${GROUP}" /opt/rust
+
 # The repo's BRINGUP -- not the container ENTRYPOINT. base's orchestrator
 # (below) is, and it SOURCES this file, so it holds only the repo's own
 # bringup: env for the workload, an overlay to source, a directory to
