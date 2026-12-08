@@ -1,6 +1,6 @@
 # Rust ROS 2 node 規範
 
-> 規格：ycpss91255-lab/ros_node-rs#2｜架構決策：ycpss91255-lab/vision_system#1（D9、D46、D49、D50）
+> 規格：ycpss91255-lab/ros_node-rs#2｜架構決策：ycpss91255-lab/vision_system#1（D9、D10、D23、D28、D46、D49、D50）
 
 ## 目的
 
@@ -16,7 +16,7 @@
 
 ## 採用的外部規範
 
-- Autoware ROS node 規範：https://autowarefoundation.github.io/autoware-documentation/main/contributing/coding-guidelines/ros-nodes/
+- Autoware ROS node 規範（各子頁如下；總覽頁 `.../ros-nodes/` 於 2026-12-08 回 404，舊網域會 301 轉到 `docs.autoware.org`）：
   - [topic-namespaces](https://autowarefoundation.github.io/autoware-documentation/main/contributing/coding-guidelines/ros-nodes/topic-namespaces/)
   - [parameters](https://autowarefoundation.github.io/autoware-documentation/main/contributing/coding-guidelines/ros-nodes/parameters/)
   - [console-logging](https://autowarefoundation.github.io/autoware-documentation/main/contributing/coding-guidelines/ros-nodes/console-logging/)
@@ -102,7 +102,7 @@ message 的定義與欄位規則照 Autoware message-guidelines；使用者介�
 - 程式只**宣告**參數、**不給預設值**；參數檔缺值時 node 啟動失敗並以 log 說明缺哪個參數。
 - 參數檔頂層使用 `/**:` 加 `ros__parameters`，讓 node 被 remap 或改 namespace 後仍適用。
 - 每個參數檔附 JSON Schema：`schema/<node>.schema.json`，CI 驗證參數檔能通過 schema（驗收關卡）。
-- 參數名稱用 snake_case，以 `.` 分組（例：`topics.input.frame`、`qos.input.frame.depth`）。
+- 參數名稱用 snake_case，以 `.` 分組（例：`topics.input.frame`）。
 
 **我們不同的地方**：Autoware parameters 已要求 param.yaml + schema、不在程式內寫預設值；我們照搬，並補充：(1) 參數檔路徑固定為 `config/<node>.param.yaml`、schema 固定為 `schema/<node>.schema.json`；(2) 「程式內沒有以預設值宣告參數」由 CI 的 `gate` 檢查。
 
@@ -177,7 +177,7 @@ ros2 run seggpt_rs seggpt_rs --ros-args \
   -p score_threshold:=0.7
 ```
 
-ROS 2 對多個 `--params-file` 依給定順序、後者覆蓋前者，`-p` 再覆蓋參數檔，所以前三層可直接用 ROS 原生機制達成。
+ROS 2（rcl）把 `--params-file` 與 `-p` 依命令列出現順序寫入同一份參數覆蓋表，**後出現的蓋過先出現的，不分是檔案還是 `-p`**（rcl `src/rcl/arguments.c`，2026-12-08 確認）。因此前三層可用 ROS 原生機制達成，前提是外層／launch 依上例順序排列：repo 預設檔 → 部署檔 → `-p`。另：參數檔中指名 node 的區塊與 `/**` 區塊之間的優先順序由 client library 決定，rclrs 的行為**未驗證**。
 
 **我們不同的地方**：Autoware 只有單一 param.yaml；我們固定為「repo 預設 < 部署 < 啟動 param」三層，並規定核心不得自己讀參數檔或 ROS param，只收合併後的設定結構（D9、D50）。`module.toml` 與排程器的 `config.toml` 不是 ROS param，維持 TOML，不在此分層內（D50）。
 
@@ -188,7 +188,7 @@ ROS 2 對多個 `--params-file` 依給定順序、後者覆蓋前者，`-p` 再�
 規定：
 
 - 每個 publisher／subscriber **明確設定 QoS**，不依賴 rclrs 或 RMW 的預設值。
-- 感測器資料（影像、點雲等）依 REP 2003：預設採 sensor data QoS（best effort、volatile、小 depth）。
+- 感測器資料（影像、點雲等）依 REP 2003：感測器驅動以 `SystemDefaultsQoS` 發布；直接消費感測器資料的 subscriber 用 `SensorDataQoS`（best effort）。REP 2003 不規範驅動之後各處理階段之間的 QoS，這部分**待確認**。
 - QoS 可由參數覆蓋；參數名稱的具體格式**待確認**（以下為示意，不是定案）：
   ```yaml
   /**:
@@ -250,7 +250,7 @@ tracing::warn!(port = "frame", "input frame dropped: decode failed");
 
 - 單筆資料處理失敗**不得讓 node 結束**（不得 `panic!`／`unwrap` 在資料路徑上、不得 `std::process::exit`）。
 - 失敗時以 log 說明原因（含 port、原因），重複錯誤依「log」一節限流；若該 node 有狀態回報機制，同時回報。
-- 啟動階段（參數缺漏、schema 不符、無法建立 endpoint）可以失敗結束，結束碼非 0，並以 log 說明原因。
+- 啟動階段（參數缺漏、schema 不符、無法建立 endpoint）的失敗行為：**待確認（規格未定）**，見「待確認」第 10 項。草案：可以失敗結束，結束碼非 0，並以 log 說明原因。
 
 **我們不同的地方**：此項沒有對應的外部規範，為我們補充。「狀態回報」的具體機制（例如 `diagnostic_msgs`）本規範未定，見「待確認」。
 
@@ -271,7 +271,7 @@ match core.process(frame) {
 
 規定：第一版用**一般 node**（非 lifecycle node）；初始化（參數宣告與驗證、endpoint 建立、核心初始化）全部完成後才回報就緒（見「就緒與健康檢查」）。日後 rclrs 原生支援 lifecycle node 時再改。
 
-**我們不同的地方**：ROS 2 推薦 managed（lifecycle）node；我們因 rclrs 尚未原生支援而暫不採用。
+**我們不同的地方**：ROS 2 提供 managed（lifecycle）node；我們因 rclrs 尚未原生支援而暫不採用。
 
 確認方式與結果（確認日期 2026-12-08）：
 
@@ -279,7 +279,7 @@ match core.process(frame) {
 - 在 `ros2-rust/ros2_rust` 的 `main` 分支原始碼樹中搜尋路徑含 `lifecycle` 的檔案：無。
 - 上游 issue ros2-rust/ros2_rust#296「Implement lifecycle nodes」（2022-11-29 開立）於確認日仍為 open。
 - 第三方 crate `rosrustext_rosrs` 宣稱在 rclrs 上提供 lifecycle（`LifecycleNode::create`）與參數功能；其支援的 ROS distro（規格寫「以 Jazzy 為主」）本次**未逐一驗證**。
-- 未確認的部分：rclrs 0.8.0 的 release note 是否提及 lifecycle，本次未讀到全文，以「原始碼樹無 lifecycle 檔案 + #296 仍 open」作為判斷依據。
+- GitHub release `v0.8.0` 的 release note 全文未提及 lifecycle（新增項目為 Lyrical 支援、參數 callback、re-export 訊息等）。
 
 重新確認時，照上列步驟（crates.io 版本、原始碼樹、#296 狀態）重做並更新本節日期。
 
@@ -314,7 +314,7 @@ start_period = "30s"
 規定：
 
 - `core` crate **不得依賴 rclrs 或任何 ROS 套件**（含 `*_msgs`、`rosidl_*`），CI 的 `gate` 檢查（驗收關卡）。
-- `ros` crate 是唯一依賴 rclrs 的 crate，負責：參數宣告與分層合併、topic 名稱解析、QoS、訊息轉換、log 轉接、就緒回報。
+- `ros` crate 的職責清單：**待確認（規格未定）**，見「待確認」第 11 項。草案：`ros` crate 是唯一依賴 rclrs 的 crate，負責參數宣告與分層合併、topic 名稱解析、QoS、訊息轉換、log 轉接、就緒回報。
 - 核心用自己的資料型別；ROS message 與核心型別的轉換寫在 `ros` crate。
 
 **我們不同的地方**：Autoware 沒有強制核心與 ROS 分離；我們依 D9 強制分離。
@@ -342,12 +342,12 @@ cargo tree -p <node>_core -e normal --prefix none | grep -E '^(rclrs|rosidl|.*_m
 │   └── src/
 ├── config/<node>.param.yaml
 ├── schema/<node>.schema.json
-├── launch/<node>.launch.xml
+├── launch/               # 檔名待確認（規格未定）
 ├── doc/
 └── tests/
 ```
 
-**我們不同的地方**：Autoware 是單一 C++ 套件（`include/`、`src/`、`CMakeLists.txt`、`package.xml`）；我們改為 `core`、`ros` 兩個 crate 的 Cargo workspace，`config/`、`schema/`、`launch/` 放在 repo 根目錄。`package.xml` 的位置（ROS 2 build 需要）待範本 #1 決定。
+**我們不同的地方**：Autoware 是單一 C++ 套件（`include/`、`src/`、`CMakeLists.txt`、`package.xml`）；我們改為 `core`、`ros` 兩個 crate 的 Cargo workspace，`config/`、`schema/`、`launch/` 放在 repo 根目錄。`package.xml` 的位置（ROS 2 build 需要）待範本 #1 決定。`launch/` 內的檔名**待確認（規格未定）**，見「待確認」第 12 項；草案為 `launch/<node>.launch.xml`。
 
 來源：Autoware directory-structure。
 
@@ -363,10 +363,13 @@ cargo tree -p <node>_core -e normal --prefix none | grep -E '^(rclrs|rosidl|.*_m
 
 1. **remap 與 ROS param 同時給時的優先順序**（第 3 層內）：規格並列兩者，未定誰優先；也需決定 remap 規則是比對 `~/input/<port>` 還是比對 param 解析後的名稱。
 2. **第 1 層預設與「程式不寫預設值」的關係**：topic 第 1 層「自動展開 `~/input/<port>`」本質上是程式內的預設；而 D50 第 4 點與「參數」一節要求預設值只放參數檔。若 repo 預設參數檔必須給 `topics.input.<port>` 的值，第 1 層與第 2 層實際上合一。需決定：(a) `topics.*` 是否為例外、可不出現在參數檔；或 (b) 預設參數檔寫 `~/input/<port>`，第 1 層只是慣例。另 D46 第 1 層仍寫「程式內的預設值」（已註明被 D50 修正），以 D50 為準是否正確請確認。
-3. **QoS 覆蓋參數的命名與可覆蓋欄位**（reliability、durability、depth、history…）未定義。
+3. **QoS 覆蓋參數的命名與可覆蓋欄位**（reliability、durability、depth、history…）未定義；REP 2003 只規範「感測器驅動發布」與「直接消費感測器資料」兩端，處理階段之間（例如 `~/output/mask` 到下游）的預設 QoS 未定義。
 4. **健康檢查指令的形式**：指令名稱、node 如何對外表達「就緒」（檔案、service、topic、或查詢 node graph）未定義；base#1940、#1627 仍 open，欄位可能變動。
 5. **錯誤處理的「狀態回報」機制**：是否統一用 `diagnostic_msgs`／`diagnostic_updater` 或其他，未定義。
 6. **第 4 層接線公告可在 config 關閉**（D46）：關閉用的參數名稱，屬本規範還是 pipeline_scheduler 套件定義，未定。
 7. **ROS distro**：D43 指定 visualizer 用 Humble，rclrs 0.8.0 的發布公告提到支援 Lyrical；本規範適用的 distro 與 rclrs 版本組合未定。
 8. **D49 與 D50 的文件位置**：D49 寫規範放 `rust_ros2_template` 文件，D50 已改名為 `ros_node-rs`；本文件依 D50 放在 `ros_node-rs/doc/node-spec.md`，請確認無誤。
 9. **`rosrustext_rosrs` 支援的 distro**：規格寫「以 Jazzy 為主」，本次未驗證。
+10. **啟動階段失敗的行為**：規格只規定「處理失敗不得讓 node 結束」，未定義啟動階段（參數缺漏、schema 不符、無法建立 endpoint）是否失敗結束、結束碼為何。
+11. **`ros` crate 的職責清單**：規格只規定 `core` 不得依賴 ROS，未列出 `ros` crate 的職責（參數合併、topic 解析、QoS、訊息轉換、log 轉接、就緒回報）。
+12. **launch 檔名**：規格只寫 `launch/` 目錄，未定檔名與格式（例如 `<node>.launch.xml`、`.launch.py`）。
