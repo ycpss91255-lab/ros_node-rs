@@ -72,7 +72,7 @@ require_probe() {
 # start_probe <ros args...>: run the probe in namespace /t in the background.
 start_probe() {
   require_probe || return 1
-  timeout --signal=INT 120 "${PROBE_BIN}" --ros-args -r __ns:=/t "$@" \
+  timeout --signal=INT --kill-after=5 120 "${PROBE_BIN}" --ros-args -r __ns:=/t "$@" \
     >"${PROBE_LOG}" 2>&1 3>&- &
   PROBE_PID=$!
 }
@@ -161,11 +161,11 @@ expect_topics() {
 
 @test "no param file: node exits non-zero and logs the missing parameter" {
   require_probe
-  run timeout --signal=INT 30 "${PROBE_BIN}" --ros-args -r __ns:=/t
+  run timeout --signal=INT --kill-after=5 30 "${PROBE_BIN}" --ros-args -r __ns:=/t
   echo "exit=${status}"
   echo "${output}"
   [ "${status}" -ne 0 ]
-  [ "${status}" -ne 124 ] || { echo "node did not exit (timeout)"; false; }
+  [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node did not exit by itself (timeout: exit ${status})"; false; }
   grep -qF 'topics.input.data' <<<"${output}"
 }
 

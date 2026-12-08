@@ -210,7 +210,9 @@ ros2 run seggpt_rs seggpt_rs --ros-args \
   -p score_threshold:=0.7
 ```
 
-ROS 2（rcl）把 `--params-file` 與 `-p` 依命令列出現順序寫入同一份參數覆蓋表，**後出現的蓋過先出現的，不分是檔案還是 `-p`**（rcl `src/rcl/arguments.c`，2026-12-08 確認）。因此前三層可用 ROS 原生機制達成，前提是外層／launch 依上例順序排列：repo 預設檔 → 部署檔 → `-p`。另：參數檔中指名 node 的區塊與 `/**` 區塊之間的優先順序由 client library 決定，rclrs 的行為**未驗證**。
+`-p` 的優先順序由 ROS 外層（`node_ros::params`）保證：外層從命令列取出所有 `-p`，原樣再以 node 專屬參數（rclrs `NodeOptions::arguments`）套用一次，因此 `-p` 一定蓋過兩層參數檔，不論它在命令列上的位置。只靠 rcl 做不到這點：rcl 依 node 名稱合併參數時，參數檔裡指名 node 的區塊（例如 `/vision/seggpt_rs:`）會蓋過 `-p`（`-p` 存在 `/**` 底下），即使 `-p` 寫在最後。兩層參數檔之間仍依命令列順序：repo 預設檔 → 部署檔。另：參數檔中指名 node 的區塊與 `/**` 區塊之間，rclrs 0.8 以指名 node 的區塊為準。
+
+Rust node（rclrs 0.8）**不支援**帶 node 名稱前綴的 `-p`（`-p <node>:<name>:=<value>`）：rclrs 只套用存在 `/**` 或 node 完整名稱底下的參數，前綴寫 node 名稱時會被**默默忽略**；rcl 又不接受前綴裡有 `/`（寫完整名稱會在啟動時失敗）。要指定單一 node 的參數，改用不帶前綴的 `-p`，或部署用參數檔。
 
 **我們不同的地方**：Autoware 只有單一 param.yaml；我們固定為「repo 預設 < 部署 < 啟動 param」三層，並規定核心不得自己讀參數檔或 ROS param，只收合併後的設定結構（D9、D50）。`module.toml` 與排程器的 `config.toml` 不是 ROS param，維持 TOML，不在此分層內（D50）。
 
@@ -282,7 +284,7 @@ Rust 片段（核心，示意）：
 tracing::warn!(port = "frame", "input frame dropped: decode failed");
 ```
 
-外層把 `tracing` 事件轉成 ROS log（等級對應：trace/debug→DEBUG、info→INFO、warn→WARN、error→ERROR）。
+外層把 `tracing` 事件轉成 ROS log（等級對應：trace/debug→DEBUG、info→INFO、warn→WARN、error→ERROR）。外層轉送時依呼叫位置（record 的 file＋line）限流：同一個位置每秒最多轉送一筆，所有等級都適用（`node_ros::logging::Throttle`），所以核心不必自己限流。
 
 來源：Autoware console-logging、D9。
 
@@ -330,29 +332,47 @@ match core.process(frame) {
 
 ## 就緒與健康檢查
 
-規定：
+規定（ros_node-rs#1 Q6 決定：node 自己回報就緒，檢查指令只讀本機狀態）：
 
-- 每個 node 的容器內提供一個可執行的**檢查指令**：node 就緒時結束碼為 0，未就緒或異常時非 0。
-- 「就緒」＝「生命週期」一節的初始化全部完成。
-- 此指令供 base 的 Docker healthcheck 使用，對齊 ycpss91255-lab/base#1627（TOML 支援 `healthcheck` 與 `depends_on: condition: service_healthy`）與其子項 ycpss91255-lab/base#1940（每個 service 可選的 `healthcheck` 表：`test`、`interval`、`timeout`、`retries`、`start_period`）。兩者於 2026-12-08 仍為 open。
+- 「就緒」＝「生命週期」一節的初始化全部完成（參數宣告與驗證、endpoint 建立、核心初始化）。
+- **就緒檔**：node 啟動時，`node_ros::ready` 先刪掉這個 node 舊的就緒檔（容器重啟後留下的檔案不算就緒）；初始化全部完成後寫入就緒檔，內容是 node 的 PID 加一個空白再加行程的 starttime（`/proc/<pid>/stat` 的第 22 欄，例：`1234 567890`），PID 被別的行程重用時不會被誤判為就緒；node 正常結束（含收到 SIGINT／SIGTERM）時刪除就緒檔。
+- 就緒檔路徑：`<目錄>/<檔名>`。
+  - 目錄：環境變數 `ROS_NODE_READY_DIR`，未設定（或為空）時用 `/tmp/ros_node_ready`。這是執行期的約定，不是 ROS 參數，所以不違反「程式內不寫參數預設值」（D50）。
+  - 檔名：node 完整名稱去掉開頭的 `/`，其餘 `/` 換成 `.`。例：`/vision/seggpt_rs` → `vision.seggpt_rs`。
+- **檢查指令** `node_ready <node 完整名稱>`（`node_ros` 的 bin，安裝在 `lib/node_ros/`，也可用 `ros2 run node_ros node_ready <node>`）：就緒檔存在、裡面的 PID 還活著、而且該行程的 starttime 與檔案相符，回傳 0；否則回傳 1（只有 PID 的舊格式一律當成未就緒）；用法錯誤（`-h`／`--help`、沒給參數、多個參數、空名稱或只有 `/`）回傳 2 並印出用法。
+- node 被 SIGKILL 時就緒檔會留下，但 PID 已不存在，`node_ready` 仍回傳非 0。
+- 此指令供 base 的 Docker healthcheck 使用，對齊 ycpss91255-lab/base#1627（TOML 支援 `healthcheck` 與 `depends_on: condition: service_healthy`）與其子項 ycpss91255-lab/base#1940（每個 service 可選的 `healthcheck` 表：`test`、`interval`、`timeout`、`retries`、`start_period`）。兩者於 2026-12-08 仍為 open；之後欄位若改變，只影響下面的 TOML 範例，不影響指令的形式。
+
+理由：不依賴 DDS discovery（用 `ros2 node list`／`node info` 檢查每次要 1～3 秒，容易超過 healthcheck 的 `timeout`，結果也受網路設定影響）；「初始化全部完成」只有 node 自己知道。
 
 **我們不同的地方**：此項沒有對應的外部規範，為我們補充。
 
-指令的形式（指令名稱、node 如何對外表達「就緒」）尚未決定，見「待確認」。
-
-範例（指令名稱為示意）：
+範例：
 
 ```toml
 # base 的 TOML（依 base#1940 的欄位）
 [services.seggpt_rs.healthcheck]
-test = ["CMD", "seggpt_rs_healthcheck"]
+test = ["CMD", "bash", "-c", "source /opt/ros/humble/setup.bash && <install>/lib/node_ros/node_ready /vision/seggpt_rs"]
 interval = "5s"
 timeout = "2s"
 retries = 3
 start_period = "30s"
 ```
 
-來源：無（我們補充）；對齊 base#1627、base#1940。
+`node_ready` 執行時需要 ROS 的 shared library（`librcl.so` 等），而 exec 形式（`CMD`）的 healthcheck 不會經過容器的 entrypoint，不會載入 ROS 環境，所以要先 source `/opt/ros/humble/setup.bash`；直接執行 `node_ready` 會因找不到函式庫而失敗（結束碼 127），容器會一直被判為不健康。`<install>` 換成容器裡 colcon install 目錄下的 `node_ros`。
+
+Rust 片段（範例 node `ros/src/main.rs` 的用法）：
+
+```rust
+let mut readiness = node_ros::ready::Readiness::begin(&node)?; // 刪掉舊檔
+// ... 宣告參數、建立 endpoint、初始化核心 ...
+node_ros::shutdown::halt_on_signals(executor.commands().clone())?; // SIGINT/SIGTERM 讓 spin 結束
+readiness.ready()?;                                             // 寫入 PID 與 starttime
+executor.spin(SpinOptions::default()).first_error()?;
+readiness.finish()?;                                            // 正常結束時刪檔
+```
+
+來源：ros_node-rs#1 Q6 決定；對齊 base#1627、base#1940。
 
 ## 核心與外層
 
@@ -390,15 +410,20 @@ cargo tree -p <node>_core -e normal --prefix none | grep -E '^(rclrs|rosidl|.*_m
 │   └── src/
 ├── ros/                  # ROS 外層（rclrs）
 │   ├── Cargo.toml
+│   ├── package.xml       # ROS 套件 node_ros（ament_cargo）
 │   └── src/
 ├── config/<node>.param.yaml
 ├── schema/<node>.schema.json
 ├── launch/<node>.launch.xml
 ├── doc/
-└── tests/
+└── test/
 ```
 
-**我們不同的地方**：Autoware 是單一 C++ 套件（`include/`、`src/`、`CMakeLists.txt`、`package.xml`）；我們改為 `core`、`ros` 兩個 crate 的 Cargo workspace，`config/`、`schema/`、`launch/` 放在 repo 根目錄。`package.xml` 的位置（ROS 2 build 需要）由範本 #1 決定。launch 檔用 `launch/<node>.launch.xml`，與 Autoware 相同（#2 決定 Q10）。
+`config/<node>.param.yaml` 和 base 的 `config/` 共用同一個目錄：base 的 Dockerfile 會把 `<repo>/config/` 疊加複製到映像的 `/tmp/config/`（template#254），部署時只把 `config/` 的子目錄當成 base 的 component。因此參數檔放在 `config/` 最上層，不能放進子目錄（子目錄是 base 的 component）。
+
+安裝到 ROS 套件時不能整個複製 `config/`（會連 base 的 component 一起裝進去），所以只安裝 `ros/share/config/` 底下的 symlink，每個參數檔一個，cargo ament-build 安裝時會跟著 symlink 複製實際檔案到 `share/node_ros/config/`。**新增參數檔時，要在 `ros/share/config/` 補一個同名的 symlink**，例如 `ln -s ../../../config/<node>.param.yaml ros/share/config/<node>.param.yaml`；少了 symlink 的參數檔不會被安裝，測試會因此失敗。
+
+**我們不同的地方**：Autoware 是單一 C++ 套件（`include/`、`src/`、`CMakeLists.txt`、`package.xml`）；我們改為 `core`、`ros` 兩個 crate 的 Cargo workspace，`config/`、`schema/`、`launch/` 放在 repo 根目錄。`package.xml`（ROS 2 build 需要）放在 `ros/`，ROS 套件名稱為 `node_ros`，`ros` crate 就是這個 ROS 套件（範本 #1 決定）。launch 檔用 `launch/<node>.launch.xml`，與 Autoware 相同（#2 決定 Q10）。
 
 來源：Autoware directory-structure。
 
@@ -410,6 +435,4 @@ cargo tree -p <node>_core -e normal --prefix none | grep -E '^(rclrs|rosidl|.*_m
 
 ## 待確認
 
-#2 的其他題目（Q1～Q5、Q7～Q13）已決定，寫入各章節。尚未決定的只剩下列一項：
-
-1. **健康檢查指令的形式**（Q6）：指令名稱、node 如何對外表達「就緒」，等 ros_node-rs#1 第二刀實作時，與 base#1940、#1627 對齊後再定（兩者於 2026-12-08 仍為 open，欄位可能變動）。
+目前沒有待決項目：#2 的 Q1～Q13 都已決定（Q6 由 ros_node-rs#1 決定），寫入各章節。

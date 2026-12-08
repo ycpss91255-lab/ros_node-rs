@@ -5,6 +5,8 @@
 # what they check.
 #   test/sh/node_spec_doc_test.sh      doc/node-spec.md structure
 #   test/sh/param_default_lint_test.sh script/lint/param_no_default.sh
+#   test/sh/readme_test.sh             README.md (#1: how to create a node
+#                                      repo from the template)
 
 setup() {
   load test_helper
@@ -24,5 +26,10 @@ run_spec() {
 
 @test "param default lint passes its fixtures (test/sh/param_default_lint_test.sh)" {
   run_spec param_default_lint_test.sh
+  [ "${status}" -eq 0 ]
+}
+
+@test "README.md explains the template (test/sh/readme_test.sh)" {
+  run_spec readme_test.sh
   [ "${status}" -eq 0 ]
 }
