@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks the structure of doc/node-spec.md (ros_node-rs#2, first slice).
-# Run: docker run --rm -v "$PWD":/w -w /w alpine:3.20 sh tests/node_spec_doc_test.sh
+# Run: docker run --rm -v "$PWD":/w -w /w alpine:3.20 sh test/sh/node_spec_doc_test.sh
 # POSIX sh + busybox grep/awk only.
 
 DOC="${DOC:-doc/node-spec.md}"

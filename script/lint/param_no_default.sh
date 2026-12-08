@@ -9,7 +9,7 @@
 #
 # A violation is a call to a rclrs 0.8 ParameterBuilder method that writes a
 # default value: .default( / .default_from_iter( / .default_string_array(
-# (see tests/param_default_lint_test.sh for the API source). Comments
+# (see test/sh/param_default_lint_test.sh for the API source). Comments
 # (//, nested /* */) and string/char literals (incl. b"", r"", r#""#, br#""#)
 # are blanked before matching.
 #

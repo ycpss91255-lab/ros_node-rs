@@ -3,7 +3,7 @@
 # "程式內沒有以預設值宣告參數" — parameter defaults live only in
 # config/<node>.param.yaml, never in code.
 #
-# Run: docker run --rm -v "$PWD":/w -w /w alpine:3.20 sh tests/param_default_lint_test.sh
+# Run: docker run --rm -v "$PWD":/w -w /w alpine:3.20 sh test/sh/param_default_lint_test.sh
 # POSIX sh + busybox grep only.
 #
 # Lint interface under test (set by repo lead):
@@ -33,7 +33,7 @@
 # initial value; it is not covered by these fixtures.
 
 LINT=${LINT:-script/lint/param_no_default.sh}
-FIX=tests/fixtures/param_lint
+FIX=test/fixtures/param_lint
 failures=0
 
 fail() {
