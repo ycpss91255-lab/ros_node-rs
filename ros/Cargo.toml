@@ -17,7 +17,11 @@ ros-env.workspace = true
 name = "ros_node"
 path = "src/main.rs"
 
-# cargo ament-build copies these repo-root directories to
-# share/node_ros/{config,schema,launch}.
+# cargo ament-build copies these directories to
+# share/node_ros/{config,schema,launch}. config/ at the repo root also holds
+# base's component directories, so it is not installed as a whole:
+# share/config/ holds one symlink per top-level config/*.param.yaml (the
+# copy follows them), and the 07 spec fails when one is missing. A file
+# entry would land in share/node_ros/ itself, not in config/.
 [package.metadata.ros]
-install_to_share = ["../config", "../schema", "../launch"]
+install_to_share = ["share/config", "../schema", "../launch"]

@@ -4,4 +4,6 @@
 pub use node_core;
 pub use rclrs;
 
+pub mod params;
+pub mod qos;
 pub mod topics;

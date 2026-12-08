@@ -4,6 +4,21 @@
   "type": "object",
   "definitions": {
     "topic": { "type": "string", "minLength": 1 },
+    "qos": {
+      "type": "object",
+      "properties": {
+        "reliability": { "type": "string", "enum": ["reliable", "best_effort"] },
+        "durability": { "type": "string", "enum": ["volatile", "transient_local"] },
+        "history": { "type": "string", "enum": ["keep_last", "keep_all"] },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Queue depth; used with history keep_last."
+        }
+      },
+      "required": ["reliability", "durability", "history", "depth"],
+      "additionalProperties": false
+    },
     "ros_node": {
       "type": "object",
       "properties": {
@@ -26,6 +41,25 @@
           "required": ["input", "output"],
           "additionalProperties": false
         },
+        "qos": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "properties": { "data": { "$ref": "#/definitions/qos" } },
+              "required": ["data"],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": { "data": { "$ref": "#/definitions/qos" } },
+              "required": ["data"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["input", "output"],
+          "additionalProperties": false
+        },
         "processing": {
           "type": "object",
           "properties": {
@@ -38,7 +72,7 @@
           "additionalProperties": false
         }
       },
-      "required": ["topics", "processing"],
+      "required": ["topics", "qos", "processing"],
       "additionalProperties": false
     }
   },
