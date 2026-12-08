@@ -7,6 +7,11 @@ RS_SRC="${RS_SRC:-$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)}"
 RS_WS="${RS_WS:-/tmp/rs_ws}"
 RS_FIXTURES="${RS_SRC}/test/fixtures"
 export RS_SRC RS_WS
+
+# Package names (PKG: ROS package, CORE: core crate), kept in one file.
+# shellcheck source=../../package_names.sh
+source "${RS_SRC}/test/package_names.sh"
+export PKG CORE
 export CARGO_TARGET_DIR="${RS_WS}/target"
 
 if [[ -f "/opt/ros/${ROS_DISTRO:-humble}/setup.bash" ]]; then

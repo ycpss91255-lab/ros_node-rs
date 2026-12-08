@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Issue #1, second slice, step 3: log forwarding (doc/node-spec.md, "log").
 #
-# node_core logs with the `log` crate; node_ros::logging forwards the
+# The core crate ($CORE) logs with the `log` crate; $PKG::logging forwards the
 # records to the node's ROS logger, so they reach /rosout. The example
 # node's core warns (message contains "empty") on an empty input and still
 # outputs the prefix; a normal input logs no warning. The forwarder

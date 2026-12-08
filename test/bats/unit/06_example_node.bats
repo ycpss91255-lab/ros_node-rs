@@ -3,15 +3,15 @@
 #
 # Structure under test (set by the repo lead):
 #   - node `ros_node`: the bin target of the ros crate (ros/src/main.rs,
-#     Cargo package node_ros). It subscribes ~/input/data and publishes
-#     ~/output/data (std_msgs/String); the processing lives in node_core:
+#     Cargo package $PKG). It subscribes ~/input/data and publishes
+#     ~/output/data (std_msgs/String); the processing lives in the core crate ($CORE):
 #     output = processing.prefix + input. processing.prefix is a mandatory
 #     parameter with no default in code.
-#   - ROS package node_ros: ros/package.xml, built with colcon
-#     (colcon-ros-cargo), runnable as `ros2 run node_ros ros_node`.
+#   - the ROS package ($PKG): ros/package.xml, built with colcon
+#     (colcon-ros-cargo), runnable as `ros2 run $PKG ros_node`.
 #   - config/ros_node.param.yaml, schema/ros_node.schema.json and
 #     launch/ros_node.launch.xml live at the repo root and are installed to
-#     share/node_ros/{config,schema,launch}/ (how is up to the
+#     share/$PKG/{config,schema,launch}/ (how is up to the
 #     implementation; only the result is checked).
 #
 # Build, node start/stop and topic helpers: node_helper.bash (the repo is
@@ -36,12 +36,12 @@ teardown() {
 
 # --- build and install -------------------------------------------------------
 
-@test "colcon builds the repo: ROS package node_ros with executable ros_node" {
+@test "colcon builds the repo: the ROS package with executable ros_node" {
   require_build
-  run ros2 pkg executables node_ros
+  run ros2 pkg executables "${PKG}"
   echo "${output}"
   [ "${status}" -eq 0 ]
-  grep -qx 'node_ros ros_node' <<<"${output}"
+  grep -qx "${PKG} ros_node" <<<"${output}"
 }
 
 @test "ros_node is the bin target of the ros crate (ros/src/main.rs)" {
@@ -52,7 +52,7 @@ import json, os, sys
 meta = json.load(sys.stdin)
 want = os.path.realpath(os.path.join(sys.argv[1], "ros", "src", "main.rs"))
 for p in meta["packages"]:
-    if p["name"] != "node_ros":
+    if p["name"] != os.environ["PKG"]:
         continue
     for t in p["targets"]:
         if t["name"] == "ros_node" and "bin" in t["kind"]:
@@ -60,13 +60,13 @@ for p in meta["packages"]:
             if got != want:
                 sys.exit("ros_node bin src_path %s, want %s" % (got, want))
             sys.exit(0)
-    sys.exit("node_ros has no bin target ros_node: %s"
-             % [(t["name"], t["kind"]) for t in p["targets"]])
-sys.exit("no package node_ros")
+    sys.exit("%s has no bin target ros_node: %s"
+             % (p["name"], [(t["name"], t["kind"]) for t in p["targets"]]))
+sys.exit("no package " + os.environ["PKG"])
 ' "$(rs_stage_src)" <<<"${meta}"
 }
 
-@test "config, schema and launch files are installed to share/node_ros" {
+@test "config, schema and launch files are installed to the ROS package's share/" {
   require_build
   local share f
   share="$(share_dir)"
@@ -123,7 +123,7 @@ def walk(d, pre):
 for n in walk(yaml.safe_load(open(sys.argv[1]))["/**"]["ros__parameters"], ""):
     print(n)
 ' "${params}")"
-  run timeout --signal=INT --kill-after=5 30 ros2 run node_ros ros_node --ros-args -r __ns:=/t
+  run timeout --signal=INT --kill-after=5 30 ros2 run "${PKG}" ros_node --ros-args -r __ns:=/t
   echo "exit=${status}"
   echo "${output}"
   [ "${status}" -ne 0 ]
@@ -144,7 +144,7 @@ if not d["/**"]["ros__parameters"]["processing"]:
     del d["/**"]["ros__parameters"]["processing"]
 yaml.safe_dump(d, open(sys.argv[2], "w"))
 ' "${params}" "${partial}"
-  run timeout --signal=INT --kill-after=5 30 ros2 run node_ros ros_node \
+  run timeout --signal=INT --kill-after=5 30 ros2 run "${PKG}" ros_node \
     --ros-args -r __ns:=/t --params-file "${partial}"
   echo "exit=${status}"
   echo "${output}"

@@ -5,6 +5,8 @@
 # POSIX sh + busybox grep/awk only. Prints FAIL lines, then PASS or FAILED.
 
 DOC="${DOC:-README.md}"
+# Package names (PKG: ROS package, CORE: core crate).
+. ./test/package_names.sh
 failures=0
 
 fail() {
@@ -56,7 +58,7 @@ fi
 # --- 2. creating a node repo from the template --------------------------------
 need_in '從範本建立 node repo' \
 	'Use this template' \
-	'node_ros' \
+	"$PKG" \
 	'ros_node' \
 	'config/ros_node.param.yaml' \
 	'schema/ros_node.schema.json' \
@@ -74,7 +76,7 @@ need_in '開發' 'just build' 'just test' 'just lint' 'Docker'
 
 # --- 5. running -------------------------------------------------------------------
 need_in '執行' \
-	'ros2 launch node_ros ros_node.launch.xml' \
+	"ros2 launch $PKG ros_node.launch.xml" \
 	'deploy_param_file' \
 	'-p' \
 	'topics.input.' \
