@@ -14,194 +14,24 @@
 #     share/node_ros/{config,schema,launch}/ (how is up to the
 #     implementation; only the result is checked).
 #
-# The repo is colcon-built once per container run from a writable copy.
-# Each node test runs on its own ROS_DOMAIN_ID (localhost only), under a
-# timeout, and stops the node (and the launch process) in teardown.
-
-NODE=/t/ros_node
-IN_TOPIC=/t/ros_node/input/data
-OUT_TOPIC=/t/ros_node/output/data
+# Build, node start/stop and topic helpers: node_helper.bash (the repo is
+# colcon-built once per container run from a writable copy; each node test
+# has its own ROS_DOMAIN_ID and stops the node in teardown).
 
 setup_file() {
   load test_helper
+  load node_helper
   rs_node_build_once
 }
 
 setup() {
   load test_helper
-  NODE_WS="${RS_WS}/node_ws"
-  if [[ -f "${NODE_WS}/install/setup.bash" ]]; then
-    # shellcheck disable=SC1091
-    source "${NODE_WS}/install/setup.bash"
-  fi
-  NODE_LOG="${BATS_TEST_TMPDIR}/node.log"
-  NODE_PID=""
-  PUB_PID=""
-  export ROS_DOMAIN_ID=$((140 + BATS_TEST_NUMBER))
-  export ROS_LOCALHOST_ONLY=1
+  load node_helper
+  node_setup 140
 }
 
 teardown() {
-  local pid
-  for pid in "${PUB_PID}" "${NODE_PID}"; do
-    [[ -n "${pid}" ]] || continue
-    # GNU timeout leads its own process group: signal the whole group so
-    # `ros2 launch` and the node it started both go.
-    kill -INT -- "-${pid}" 2>/dev/null || kill -INT "${pid}" 2>/dev/null || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      kill -0 "${pid}" 2>/dev/null || break
-      sleep 0.5
-    done
-    kill -KILL -- "-${pid}" 2>/dev/null || kill -KILL "${pid}" 2>/dev/null || true
-  done
-  wait 2>/dev/null || true
-}
-
-# colcon build the staged repo once per container run (node_ros and what it
-# depends on); records exit status and log.
-rs_node_build_once() {
-  local ws="${RS_WS}/node_ws"
-  if [[ ! -f "${ws}/build.status" ]]; then
-    local src rc=0
-    src="$(rs_stage_src)"
-    mkdir -p "${ws}"
-    (
-      cd "${ws}" &&
-        COLCON_LOG_PATH="${ws}/log" colcon build \
-          --base-paths "${src}" \
-          --packages-up-to node_ros \
-          --build-base "${ws}/build" \
-          --install-base "${ws}/install" \
-          --event-handlers console_direct+
-    ) >"${ws}/build.log" 2>&1 || rc=$?
-    echo "${rc}" >"${ws}/build.status"
-  fi
-}
-
-# Fail the test (with the build log) unless colcon built node_ros.
-require_build() {
-  if [[ "$(cat "${NODE_WS}/build.status")" != "0" ]]; then
-    echo "colcon build of node_ros failed:"
-    tail -n 60 "${NODE_WS}/build.log"
-    return 1
-  fi
-  [[ -f "${NODE_WS}/install/setup.bash" ]] || { echo "no install/setup.bash"; return 1; }
-}
-
-# share/node_ros of the colcon install.
-share_dir() {
-  ros2 pkg prefix --share node_ros 2>/dev/null
-}
-
-# Installed repo param file (fails if missing).
-repo_params() {
-  local f
-  f="$(share_dir)/config/ros_node.param.yaml"
-  [[ -f "${f}" ]] || { echo "not installed: ${f}" >&2; return 1; }
-  echo "${f}"
-}
-
-# The processing.prefix value written in a param file.
-prefix_in() {
-  python3 -c '
-import sys, yaml
-p = yaml.safe_load(open(sys.argv[1]))["/**"]["ros__parameters"]["processing"]["prefix"]
-if not isinstance(p, str):
-    sys.exit("processing.prefix is not a string: %r" % (p,))
-print(p)
-' "$1"
-}
-
-# start_node <cmd...>: run cmd under timeout (its own process group), in
-# the background.
-start_node() {
-  timeout --signal=INT 120 "$@" >"${NODE_LOG}" 2>&1 3>&- &
-  NODE_PID=$!
-}
-
-# start_launch: `ros2 launch` the installed ros_node.launch.xml pushed into
-# namespace /t, via a wrapper launch file (no launch-argument convention
-# assumed).
-start_launch() {
-  require_build || return 1
-  local wrapper="${BATS_TEST_TMPDIR}/wrap.launch.xml"
-  cat >"${wrapper}" <<'XML'
-<launch>
-  <group>
-    <push-ros-namespace namespace="t"/>
-    <include file="$(find-pkg-share node_ros)/launch/ros_node.launch.xml"/>
-  </group>
-</launch>
-XML
-  start_node ros2 launch "${wrapper}"
-}
-
-# start_run <ros args...>: `ros2 run node_ros ros_node` in namespace /t.
-start_run() {
-  require_build || return 1
-  start_node ros2 run node_ros ros_node --ros-args -r __ns:=/t "$@"
-}
-
-# Topics listed under "<section>:" of `ros2 node info`, minus the ones
-# every node has.
-node_topics() {
-  local section="$1" info="$2"
-  awk -v want="  ${section}:" '
-    /^  [A-Z][A-Za-z ]*:$/ { insec = ($0 == want); next }
-    insec && /^    \// { sub(/^ +/, ""); sub(/:.*/, ""); print }
-  ' <<<"${info}" | grep -vxE '/parameter_events|/rosout' | sort
-}
-
-dump_node_log() {
-  echo "node log:"
-  cat "${NODE_LOG}"
-}
-
-# wait_for_endpoints: poll `ros2 node info /t/ros_node` until it shows a
-# subscriber and a publisher of its own (~30 s). Sets SUBS / PUBS.
-wait_for_endpoints() {
-  local info=""
-  SUBS="" PUBS=""
-  for _ in $(seq 1 15); do
-    if ! kill -0 "${NODE_PID}" 2>/dev/null; then
-      echo "node exited early"
-      dump_node_log
-      return 1
-    fi
-    info="$(ros2 node info --no-daemon --spin-time 1 "${NODE}" 2>/dev/null)" || true
-    SUBS="$(node_topics Subscribers "${info}")"
-    PUBS="$(node_topics Publishers "${info}")"
-    [[ -n "${SUBS}" && -n "${PUBS}" ]] && return 0
-    sleep 1
-  done
-  echo "timed out waiting for ${NODE} endpoints; last info:"
-  echo "${info}"
-  dump_node_log
-  return 1
-}
-
-# roundtrip <text>: publish std_msgs/String <text> on the input until one
-# message arrives on the output; prints the received data.
-roundtrip() {
-  local text="$1" got="${BATS_TEST_TMPDIR}/echo.out"
-  wait_for_endpoints || return 1
-  timeout 30 ros2 topic echo --once --field data "${OUT_TOPIC}" std_msgs/msg/String \
-    >"${got}" 2>&1 &
-  local echo_pid=$!
-  timeout --signal=INT 40 ros2 topic pub -r 2 "${IN_TOPIC}" std_msgs/msg/String \
-    "{data: '${text}'}" >/dev/null 2>&1 3>&- &
-  PUB_PID=$!
-  local rc=0
-  wait "${echo_pid}" || rc=$?
-  kill -INT "${PUB_PID}" 2>/dev/null || true
-  if [[ "${rc}" -ne 0 ]]; then
-    echo "no message on ${OUT_TOPIC} (echo exit ${rc}):"
-    cat "${got}"
-    dump_node_log
-    return 1
-  fi
-  # `--field data` prints the value, then a `---` separator.
-  RECEIVED="$(sed '/^---$/d' "${got}")"
+  node_teardown
 }
 
 # --- build and install -------------------------------------------------------
@@ -293,11 +123,11 @@ def walk(d, pre):
 for n in walk(yaml.safe_load(open(sys.argv[1]))["/**"]["ros__parameters"], ""):
     print(n)
 ' "${params}")"
-  run timeout --signal=INT 30 ros2 run node_ros ros_node --ros-args -r __ns:=/t
+  run timeout --signal=INT --kill-after=5 30 ros2 run node_ros ros_node --ros-args -r __ns:=/t
   echo "exit=${status}"
   echo "${output}"
   [ "${status}" -ne 0 ]
-  [ "${status}" -ne 124 ] || { echo "node did not exit (timeout)"; false; }
+  [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node did not exit by itself (timeout: exit ${status})"; false; }
   grep -qFf <(printf '%s\n' "${names}") <<<"${output}" ||
     { echo "log names none of: ${names}"; false; }
 }
@@ -314,12 +144,12 @@ if not d["/**"]["ros__parameters"]["processing"]:
     del d["/**"]["ros__parameters"]["processing"]
 yaml.safe_dump(d, open(sys.argv[2], "w"))
 ' "${params}" "${partial}"
-  run timeout --signal=INT 30 ros2 run node_ros ros_node \
+  run timeout --signal=INT --kill-after=5 30 ros2 run node_ros ros_node \
     --ros-args -r __ns:=/t --params-file "${partial}"
   echo "exit=${status}"
   echo "${output}"
   [ "${status}" -ne 0 ]
-  [ "${status}" -ne 124 ] || { echo "node did not exit (timeout)"; false; }
+  [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node did not exit by itself (timeout: exit ${status})"; false; }
   grep -qF 'processing.prefix' <<<"${output}"
 }
 
