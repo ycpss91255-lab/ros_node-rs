@@ -6,8 +6,11 @@
 //! the `-p` rules of the command line and hands them to the node again as
 //! node-specific arguments (rclrs `NodeOptions::arguments`), which rank above
 //! every global argument, param files included. The rules are passed on
-//! verbatim: rcl parses them as it parses the original, so value types and
-//! node-name prefixes (`-p <node>:<name>:=<value>`) keep their usual meaning.
+//! verbatim: rcl parses them as it parses the original, so value types
+//! keep their usual meaning. A node-name prefix (`-p <node>:<name>:=<value>`)
+//! is passed on too, but rclrs 0.8 only applies `-p` rules stored under
+//! `/**` or the node's fully qualified name, and rcl does not accept a `/`
+//! in that prefix: a prefixed rule has no effect on the node either way.
 //!
 //! ```ignore
 //! let node = executor.create_node(
@@ -140,8 +143,11 @@ mod tests {
         );
     }
 
+    /// The rule is passed on unchanged, prefix included. It still has no
+    /// effect on the node: rclrs 0.8 only applies `-p` rules stored under
+    /// `/**` or the node's fully qualified name (doc/node-spec.md, 參數分層).
     #[test]
-    fn node_name_prefix_is_kept_verbatim() {
+    fn node_name_prefix_is_passed_on_unchanged() {
         assert_eq!(
             rules(&["node", "--ros-args", "-p", "ros_node:processing.prefix:=X"]),
             ["ros_node:processing.prefix:=X"]

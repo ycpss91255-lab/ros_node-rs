@@ -8,7 +8,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use rclrs::{MandatoryParameter, Node, QoSProfile};
+use rclrs::{MandatoryParameter, Node, ParameterVariant, QoSProfile};
 
 /// The QoS profile of one port, plus the parameters it was read from.
 ///
@@ -69,73 +69,70 @@ pub fn output(node: &Node, port: &str) -> Result<PortQos, QosError> {
 
 fn declare(node: &Node, dir: &str, port: &str) -> Result<PortQos, QosError> {
     let base = format!("qos.{dir}.{port}");
-    let reliability = string_param(node, &base, "reliability")?;
-    let durability = string_param(node, &base, "durability")?;
-    let history = string_param(node, &base, "history")?;
-    let depth_name = format!("{base}.depth");
-    let depth = node
-        .declare_parameter::<i64>(depth_name.as_str())
-        .mandatory()
-        .map_err(|e| QosError {
-            param: depth_name.clone(),
-            reason: e.to_string(),
-        })?;
+    let reliability = mandatory::<Arc<str>>(node, format!("{base}.reliability"))?;
+    let durability = mandatory::<Arc<str>>(node, format!("{base}.durability"))?;
+    let history = mandatory::<Arc<str>>(node, format!("{base}.history"))?;
+    let depth = mandatory::<i64>(node, format!("{base}.depth"))?;
 
     let mut profile = QoSProfile::topics_default();
-    profile = match &*reliability.0.get() {
+    profile = match &*reliability.param.get() {
         "reliable" => profile.reliable(),
         "best_effort" => profile.best_effort(),
-        v => return Err(invalid(reliability.1, v, "reliable | best_effort")),
+        v => return Err(reliability.invalid(v, "reliable | best_effort")),
     };
-    profile = match &*durability.0.get() {
+    profile = match &*durability.param.get() {
         "volatile" => profile.volatile(),
         "transient_local" => profile.transient_local(),
-        v => return Err(invalid(durability.1, v, "volatile | transient_local")),
+        v => return Err(durability.invalid(v, "volatile | transient_local")),
     };
-    let depth_value = depth.get();
+    let depth_value = depth.param.get();
     let depth_u32 = u32::try_from(depth_value)
         .ok()
         .filter(|d| *d >= 1)
         .ok_or_else(|| QosError {
-            param: depth_name.clone(),
+            param: depth.name.clone(),
             reason: format!("invalid value {depth_value} (expected an integer >= 1)"),
         })?;
-    profile = match &*history.0.get() {
+    profile = match &*history.param.get() {
         "keep_last" => profile.keep_last(depth_u32),
         "keep_all" => profile.keep_all(),
-        v => return Err(invalid(history.1, v, "keep_last | keep_all")),
+        v => return Err(history.invalid(v, "keep_last | keep_all")),
     };
 
     Ok(PortQos {
         profile,
-        _reliability: reliability.0,
-        _durability: durability.0,
-        _history: history.0,
-        _depth: depth,
+        _reliability: reliability.param,
+        _durability: durability.param,
+        _history: history.param,
+        _depth: depth.param,
     })
 }
 
-fn string_param(
+/// A declared QoS parameter and its full name (for errors).
+struct Named<T: ParameterVariant> {
+    name: String,
+    param: MandatoryParameter<T>,
+}
+
+impl<T: ParameterVariant> Named<T> {
+    fn invalid(&self, value: &str, expected: &str) -> QosError {
+        QosError {
+            param: self.name.clone(),
+            reason: format!("invalid value '{value}' (expected {expected})"),
+        }
+    }
+}
+
+/// Declares the mandatory parameter `name`; the error names it.
+fn mandatory<T: ParameterVariant + 'static>(
     node: &Node,
-    base: &str,
-    key: &str,
-) -> Result<(MandatoryParameter<Arc<str>>, String), QosError> {
-    let name = format!("{base}.{key}");
-    match node
-        .declare_parameter::<Arc<str>>(name.as_str())
-        .mandatory()
-    {
-        Ok(p) => Ok((p, name)),
+    name: String,
+) -> Result<Named<T>, QosError> {
+    match node.declare_parameter::<T>(name.as_str()).mandatory() {
+        Ok(param) => Ok(Named { name, param }),
         Err(e) => Err(QosError {
             param: name,
             reason: e.to_string(),
         }),
-    }
-}
-
-fn invalid(param: String, value: &str, expected: &str) -> QosError {
-    QosError {
-        param,
-        reason: format!("invalid value '{value}' (expected {expected})"),
     }
 }

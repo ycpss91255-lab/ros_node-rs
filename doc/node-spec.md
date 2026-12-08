@@ -210,7 +210,9 @@ ros2 run seggpt_rs seggpt_rs --ros-args \
   -p score_threshold:=0.7
 ```
 
-ROS 2（rcl）把 `--params-file` 與 `-p` 依命令列出現順序寫入同一份參數覆蓋表，**後出現的蓋過先出現的，不分是檔案還是 `-p`**（rcl `src/rcl/arguments.c`，2026-12-08 確認）。因此前三層可用 ROS 原生機制達成，前提是外層／launch 依上例順序排列：repo 預設檔 → 部署檔 → `-p`。另：參數檔中指名 node 的區塊與 `/**` 區塊之間的優先順序由 client library 決定，rclrs 的行為**未驗證**。
+`-p` 的優先順序由 ROS 外層（`node_ros::params`）保證：外層從命令列取出所有 `-p`，原樣再以 node 專屬參數（rclrs `NodeOptions::arguments`）套用一次，因此 `-p` 一定蓋過兩層參數檔，不論它在命令列上的位置。只靠 rcl 做不到這點：rcl 依 node 名稱合併參數時，參數檔裡指名 node 的區塊（例如 `/vision/seggpt_rs:`）會蓋過 `-p`（`-p` 存在 `/**` 底下），即使 `-p` 寫在最後。兩層參數檔之間仍依命令列順序：repo 預設檔 → 部署檔。另：參數檔中指名 node 的區塊與 `/**` 區塊之間，rclrs 0.8 以指名 node 的區塊為準。
+
+Rust node（rclrs 0.8）**不支援**帶 node 名稱前綴的 `-p`（`-p <node>:<name>:=<value>`）：rclrs 只套用存在 `/**` 或 node 完整名稱底下的參數，前綴寫 node 名稱時會被**默默忽略**；rcl 又不接受前綴裡有 `/`（寫完整名稱會在啟動時失敗）。要指定單一 node 的參數，改用不帶前綴的 `-p`，或部署用參數檔。
 
 **我們不同的地方**：Autoware 只有單一 param.yaml；我們固定為「repo 預設 < 部署 < 啟動 param」三層，並規定核心不得自己讀參數檔或 ROS param，只收合併後的設定結構（D9、D50）。`module.toml` 與排程器的 `config.toml` 不是 ROS param，維持 TOML，不在此分層內（D50）。
 
@@ -400,6 +402,8 @@ cargo tree -p <node>_core -e normal --prefix none | grep -E '^(rclrs|rosidl|.*_m
 ```
 
 `config/<node>.param.yaml` 和 base 的 `config/` 共用同一個目錄：base 的 Dockerfile 會把 `<repo>/config/` 疊加複製到映像的 `/tmp/config/`（template#254），部署時只把 `config/` 的子目錄當成 base 的 component。因此參數檔放在 `config/` 最上層，不能放進子目錄（子目錄是 base 的 component）。
+
+安裝到 ROS 套件時不能整個複製 `config/`（會連 base 的 component 一起裝進去），所以只安裝 `ros/share/config/` 底下的 symlink，每個參數檔一個，cargo ament-build 安裝時會跟著 symlink 複製實際檔案到 `share/node_ros/config/`。**新增參數檔時，要在 `ros/share/config/` 補一個同名的 symlink**，例如 `ln -s ../../../config/<node>.param.yaml ros/share/config/<node>.param.yaml`；少了 symlink 的參數檔不會被安裝，測試會因此失敗。
 
 **我們不同的地方**：Autoware 是單一 C++ 套件（`include/`、`src/`、`CMakeLists.txt`、`package.xml`）；我們改為 `core`、`ros` 兩個 crate 的 Cargo workspace，`config/`、`schema/`、`launch/` 放在 repo 根目錄。`package.xml`（ROS 2 build 需要）放在 `ros/`，ROS 套件名稱為 `node_ros`，`ros` crate 就是這個 ROS 套件（範本 #1 決定）。launch 檔用 `launch/<node>.launch.xml`，與 Autoware 相同（#2 決定 Q10）。
 
