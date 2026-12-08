@@ -27,18 +27,30 @@ rs_compose_run test ro \
   -- 'exec bats --print-output-on-failure "$@" "${RS_SRC}/test/bats/unit"' \
   "$@" || rc=$?
 
-# build.sh tags the local test-tools image with the base version.
-docker run --rm \
-  -v "${repo_root}:/src/ros_node-rs:ro" \
-  -e RS_SRC=/src/ros_node-rs \
-  "test-tools:$(cat .base/.version)" \
-  bats --print-output-on-failure "$@" /src/ros_node-rs/test/bats/repo || rc=$?
+# The test-tools image (build.sh tags it with the base version) runs the
+# repo and image suites: rs_tools_bats <suite dir> [docker run opts...]
+rs_tools_bats() {
+  local suite="$1"
+  shift
+  docker run --rm \
+    -v "${repo_root}:/src/ros_node-rs:ro" \
+    -e RS_SRC=/src/ros_node-rs \
+    "$@" \
+    "test-tools:$(cat .base/.version)" \
+    bats --print-output-on-failure "${bats_args[@]}" "/src/ros_node-rs/${suite}"
+}
+bats_args=("$@")
 
-docker run --rm \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v "${repo_root}:/src/ros_node-rs:ro" \
-  -e RS_SRC=/src/ros_node-rs \
-  "test-tools:$(cat .base/.version)" \
-  bats --print-output-on-failure "$@" /src/ros_node-rs/test/bats/image || rc=$?
+rs_tools_bats test/bats/repo || rc=$?
+
+# The image specs drive the host daemon: mount the socket of the active
+# docker context (DOCKER_HOST, rootless, ...), not a fixed path.
+docker_host="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+if [[ "${docker_host}" != unix://* ]]; then
+  echo "test.sh: the image suite needs a unix-socket docker host, got ${docker_host}" >&2
+  exit 1
+fi
+docker_sock="${docker_host#unix://}"
+rs_tools_bats test/bats/image -v "${docker_sock}:/var/run/docker.sock" || rc=$?
 
 exit "${rc}"
