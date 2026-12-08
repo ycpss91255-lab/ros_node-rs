@@ -5,6 +5,11 @@
 #      stage the workspace and build fixtures in a scratch dir in the
 #      container. Cargo runs offline: the image pre-fetched the crates.
 #   3. test/bats/repo/ (justfile, CI workflow) in the test-tools image.
+#   4. test/bats/image/ in the test-tools image with the host Docker
+#      socket: the specs build Dockerfile stages (rust-base, devel with a
+#      foreign host user) and inspect them. Images are tagged
+#      ros_node-rs-spec:* locally, never pushed. One spec needs network
+#      (crates.io).
 # Extra args are passed to bats, e.g. `just test --filter gate`.
 set -euo pipefail
 # shellcheck source=script/local/_compose.sh
@@ -28,5 +33,12 @@ docker run --rm \
   -e RS_SRC=/src/ros_node-rs \
   "test-tools:$(cat .base/.version)" \
   bats --print-output-on-failure "$@" /src/ros_node-rs/test/bats/repo || rc=$?
+
+docker run --rm \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "${repo_root}:/src/ros_node-rs:ro" \
+  -e RS_SRC=/src/ros_node-rs \
+  "test-tools:$(cat .base/.version)" \
+  bats --print-output-on-failure "$@" /src/ros_node-rs/test/bats/image || rc=$?
 
 exit "${rc}"
