@@ -332,29 +332,47 @@ match core.process(frame) {
 
 ## 就緒與健康檢查
 
-規定：
+規定（ros_node-rs#1 Q6 決定：node 自己回報就緒，檢查指令只讀本機狀態）：
 
-- 每個 node 的容器內提供一個可執行的**檢查指令**：node 就緒時結束碼為 0，未就緒或異常時非 0。
-- 「就緒」＝「生命週期」一節的初始化全部完成。
-- 此指令供 base 的 Docker healthcheck 使用，對齊 ycpss91255-lab/base#1627（TOML 支援 `healthcheck` 與 `depends_on: condition: service_healthy`）與其子項 ycpss91255-lab/base#1940（每個 service 可選的 `healthcheck` 表：`test`、`interval`、`timeout`、`retries`、`start_period`）。兩者於 2026-12-08 仍為 open。
+- 「就緒」＝「生命週期」一節的初始化全部完成（參數宣告與驗證、endpoint 建立、核心初始化）。
+- **就緒檔**：node 啟動時，`node_ros::ready` 先刪掉這個 node 舊的就緒檔（容器重啟後留下的檔案不算就緒）；初始化全部完成後寫入就緒檔，內容是 node 的 PID；node 正常結束（含收到 SIGINT／SIGTERM）時刪除就緒檔。
+- 就緒檔路徑：`<目錄>/<檔名>`。
+  - 目錄：環境變數 `ROS_NODE_READY_DIR`，未設定（或為空）時用 `/tmp/ros_node_ready`。這是執行期的約定，不是 ROS 參數，所以不違反「程式內不寫參數預設值」（D50）。
+  - 檔名：node 完整名稱去掉開頭的 `/`，其餘 `/` 換成 `.`。例：`/vision/seggpt_rs` → `vision.seggpt_rs`。
+- **檢查指令** `node_ready <node 完整名稱>`（`node_ros` 的 bin，安裝在 `lib/node_ros/`，也可用 `ros2 run node_ros node_ready <node>`）：就緒檔存在、而且裡面的 PID 還活著，回傳 0；否則回傳 1；沒給參數時回傳 2 並印出用法。
+- node 被 SIGKILL 時就緒檔會留下，但 PID 已不存在，`node_ready` 仍回傳非 0。
+- 此指令供 base 的 Docker healthcheck 使用，對齊 ycpss91255-lab/base#1627（TOML 支援 `healthcheck` 與 `depends_on: condition: service_healthy`）與其子項 ycpss91255-lab/base#1940（每個 service 可選的 `healthcheck` 表：`test`、`interval`、`timeout`、`retries`、`start_period`）。兩者於 2026-12-08 仍為 open；之後欄位若改變，只影響下面的 TOML 範例，不影響指令的形式。
+
+理由：不依賴 DDS discovery（用 `ros2 node list`／`node info` 檢查每次要 1～3 秒，容易超過 healthcheck 的 `timeout`，結果也受網路設定影響）；「初始化全部完成」只有 node 自己知道。
 
 **我們不同的地方**：此項沒有對應的外部規範，為我們補充。
 
-指令的形式（指令名稱、node 如何對外表達「就緒」）尚未決定，見「待確認」。
-
-範例（指令名稱為示意）：
+範例：
 
 ```toml
 # base 的 TOML（依 base#1940 的欄位）
 [services.seggpt_rs.healthcheck]
-test = ["CMD", "seggpt_rs_healthcheck"]
+test = ["CMD", "node_ready", "/vision/seggpt_rs"]
 interval = "5s"
 timeout = "2s"
 retries = 3
 start_period = "30s"
 ```
 
-來源：無（我們補充）；對齊 base#1627、base#1940。
+`node_ready` 要在容器的 `PATH` 上（例如把 `install/node_ros/lib/node_ros/node_ready` 連結到 `/usr/local/bin`），否則 `test` 改用完整路徑。
+
+Rust 片段（範例 node `ros/src/main.rs` 的用法）：
+
+```rust
+let mut readiness = node_ros::ready::Readiness::begin(&node)?; // 刪掉舊檔
+// ... 宣告參數、建立 endpoint、初始化核心 ...
+node_ros::shutdown::halt_on_signals(executor.commands().clone())?; // SIGINT/SIGTERM 讓 spin 結束
+readiness.ready()?;                                             // 寫入 PID
+executor.spin(SpinOptions::default());
+readiness.finish()?;                                            // 正常結束時刪檔
+```
+
+來源：ros_node-rs#1 Q6 決定；對齊 base#1627、base#1940。
 
 ## 核心與外層
 
@@ -417,6 +435,4 @@ cargo tree -p <node>_core -e normal --prefix none | grep -E '^(rclrs|rosidl|.*_m
 
 ## 待確認
 
-#2 的其他題目（Q1～Q5、Q7～Q13）已決定，寫入各章節。尚未決定的只剩下列一項：
-
-1. **健康檢查指令的形式**（Q6）：指令名稱、node 如何對外表達「就緒」，等 ros_node-rs#1 第二刀實作時，與 base#1940、#1627 對齊後再定（兩者於 2026-12-08 仍為 open，欄位可能變動）。
+目前沒有待決項目：#2 的 Q1～Q13 都已決定（Q6 由 ros_node-rs#1 決定），寫入各章節。

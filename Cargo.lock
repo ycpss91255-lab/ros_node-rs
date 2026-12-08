@@ -492,6 +492,7 @@ dependencies = [
 name = "node_ros"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "log",
  "node_core",
  "rclrs",

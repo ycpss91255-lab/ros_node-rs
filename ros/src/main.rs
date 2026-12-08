@@ -33,6 +33,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .create_node(NODE_NAME.arguments(node_ros::params::cli_param_args(std::env::args())))?;
     // The core's `log` records go to this node's ROS logger (rosout).
     node_ros::logging::install(&node)?;
+    // An old ready file goes now; a new one only once initialisation is done.
+    let mut readiness = node_ros::ready::Readiness::begin(&node)?;
 
     // Every handle stays alive until spin returns: rclrs undeclares a
     // parameter when its handle is dropped.
@@ -65,6 +67,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
+    // SIGINT / SIGTERM halt the spin, so the ready file is deleted below.
+    node_ros::shutdown::halt_on_signals(executor.commands().clone())?;
+    readiness.ready()?;
+
     executor.spin(SpinOptions::default()).first_error()?;
+    readiness.finish()?;
     Ok(())
 }

@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+libc.workspace = true
 log.workspace = true
 node_core.workspace = true
 rclrs.workspace = true
@@ -17,6 +18,11 @@ ros-env.workspace = true
 [[bin]]
 name = "ros_node"
 path = "src/main.rs"
+
+# Health check `node_ready <node full name>` (node_ros::ready).
+[[bin]]
+name = "node_ready"
+path = "src/bin/node_ready.rs"
 
 # cargo ament-build copies these directories to
 # share/node_ros/{config,schema,launch}. config/ at the repo root also holds
