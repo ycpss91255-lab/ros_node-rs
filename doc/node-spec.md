@@ -352,14 +352,14 @@ match core.process(frame) {
 ```toml
 # base 的 TOML（依 base#1940 的欄位）
 [services.seggpt_rs.healthcheck]
-test = ["CMD", "node_ready", "/vision/seggpt_rs"]
+test = ["CMD", "bash", "-c", "source /opt/ros/humble/setup.bash && <install>/lib/node_ros/node_ready /vision/seggpt_rs"]
 interval = "5s"
 timeout = "2s"
 retries = 3
 start_period = "30s"
 ```
 
-`node_ready` 要在容器的 `PATH` 上（例如把 `install/node_ros/lib/node_ros/node_ready` 連結到 `/usr/local/bin`），否則 `test` 改用完整路徑。
+`node_ready` 執行時需要 ROS 的 shared library（`librcl.so` 等），而 exec 形式（`CMD`）的 healthcheck 不會經過容器的 entrypoint，不會載入 ROS 環境，所以要先 source `/opt/ros/humble/setup.bash`；直接執行 `node_ready` 會因找不到函式庫而失敗（結束碼 127），容器會一直被判為不健康。`<install>` 換成容器裡 colcon install 目錄下的 `node_ros`。
 
 Rust 片段（範例 node `ros/src/main.rs` 的用法）：
 
