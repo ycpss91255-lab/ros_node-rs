@@ -10,3 +10,14 @@ publish.workspace = true
 [dependencies]
 node_core.workspace = true
 rclrs.workspace = true
+ros-env.workspace = true
+
+# The example node (ROS executable `ros2 run node_ros ros_node`).
+[[bin]]
+name = "ros_node"
+path = "src/main.rs"
+
+# cargo ament-build copies these repo-root directories to
+# share/node_ros/{config,schema,launch}.
+[package.metadata.ros]
+install_to_share = ["../config", "../schema", "../launch"]

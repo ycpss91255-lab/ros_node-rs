@@ -491,6 +491,7 @@ version = "0.1.0"
 dependencies = [
  "node_core",
  "rclrs",
+ "ros-env",
 ]
 
 [[package]]

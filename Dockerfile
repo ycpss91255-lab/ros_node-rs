@@ -503,7 +503,8 @@ COPY Cargo.toml Cargo.lock /tmp/cargo-fetch/
 COPY core/Cargo.toml /tmp/cargo-fetch/core/
 COPY ros/Cargo.toml /tmp/cargo-fetch/ros/
 RUN mkdir -p /tmp/cargo-fetch/core/src /tmp/cargo-fetch/ros/src && \
-    touch /tmp/cargo-fetch/core/src/lib.rs /tmp/cargo-fetch/ros/src/lib.rs && \
+    touch /tmp/cargo-fetch/core/src/lib.rs /tmp/cargo-fetch/ros/src/lib.rs \
+          /tmp/cargo-fetch/ros/src/main.rs && \
     cargo fetch --locked --manifest-path /tmp/cargo-fetch/Cargo.toml && \
     rm -rf /tmp/cargo-fetch && \
     chmod -R a+rwX "${CARGO_HOME}/registry" "${CARGO_HOME}/git"

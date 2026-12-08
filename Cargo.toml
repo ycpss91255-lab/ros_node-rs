@@ -13,3 +13,5 @@ publish = false
 [workspace.dependencies]
 node_core = { path = "core" }
 rclrs = "0.8"
+# Generated interface crates of the sourced ROS install (std_msgs, ...).
+ros-env = "0.3"

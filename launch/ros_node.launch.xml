@@ -1,0 +1,7 @@
+<launch>
+  <!-- ros_node with the repo default parameters; runs in the namespace the
+       caller pushes (e.g. push-ros-namespace), never a global one. -->
+  <node pkg="node_ros" exec="ros_node" name="ros_node" output="screen">
+    <param from="$(find-pkg-share node_ros)/config/ros_node.param.yaml"/>
+  </node>
+</launch>

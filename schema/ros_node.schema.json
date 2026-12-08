@@ -1,0 +1,57 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Parameters for ros_node",
+  "type": "object",
+  "definitions": {
+    "topic": { "type": "string", "minLength": 1 },
+    "ros_node": {
+      "type": "object",
+      "properties": {
+        "topics": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "properties": { "data": { "$ref": "#/definitions/topic" } },
+              "required": ["data"],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": { "data": { "$ref": "#/definitions/topic" } },
+              "required": ["data"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["input", "output"],
+          "additionalProperties": false
+        },
+        "processing": {
+          "type": "object",
+          "properties": {
+            "prefix": {
+              "type": "string",
+              "description": "Put in front of every message from input/data before it is published on output/data."
+            }
+          },
+          "required": ["prefix"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["topics", "processing"],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "/**": {
+      "type": "object",
+      "properties": {
+        "ros__parameters": { "$ref": "#/definitions/ros_node" }
+      },
+      "required": ["ros__parameters"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["/**"],
+  "additionalProperties": false
+}
