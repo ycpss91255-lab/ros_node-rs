@@ -6,6 +6,7 @@ on:
     tags:
       - 'v*'
   pull_request:
+  merge_group:
   workflow_dispatch:
 
 jobs:
@@ -34,3 +35,43 @@ jobs:
     uses: ycpss91255-lab/base/.github/workflows/release-worker.yaml@v0.43.0-rc9
     with:
       archive_name_prefix: ros_node-rs
+
+  gate:
+    # The single required check (ycpss91255-lab/.github#77): a plain job
+    # (no reusable call, no matrix) so the check is named exactly `gate`.
+    # `if: always()` so a failed or cancelled build fails the gate instead
+    # of skipping it (a skipped required check counts as passing).
+    name: gate
+    if: always()
+    needs: [call-docker-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "needs results: ${RESULTS}"
+          for r in ${RESULTS}; do
+            if [ "${r}" != "success" ]; then
+              echo "::error::a needed job finished with '${r}', not success"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@v7
+
+      - name: Resolve the pinned just version
+        id: just-pin
+        run: echo "version=$(./.base/dist/script/base/just-version.sh)" >> "${GITHUB_OUTPUT}"
+
+      - name: Install just (base's pinned, checksum-verified installer)
+        env:
+          JUST_VERSION: ${{ steps.just-pin.outputs.version }}
+        run: ./.base/script/ci/install-just.sh "${JUST_VERSION}"
+
+      # Builds the devel-test image from this checkout (test-tools is built
+      # locally from .base/), then runs test/bats/unit/ and test/bats/repo/.
+      - name: just test
+        run: just test
