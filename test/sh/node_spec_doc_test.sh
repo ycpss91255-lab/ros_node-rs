@@ -192,6 +192,32 @@ else
 	fail "cannot check readiness decision: missing heading '## $RDY'"
 fi
 
+# --- 12. healthcheck example sources ROS before node_ready -------------------
+# node_ready links ROS shared libraries: an exec-form healthcheck
+# ["CMD", "node_ready", ...] has no ROS environment and fails (exit 127).
+if has_heading "$RDY"; then
+	hc=$(section "$RDY" | cut -d: -f2- |
+		awk '/^[[:space:]]*```toml/ { inblk = 1; next } /^[[:space:]]*```/ { inblk = 0 } inblk' |
+		grep -E '^[[:space:]]*test[[:space:]]*=')
+	if [ -z "$hc" ]; then
+		fail "section '## $RDY' has no toml healthcheck example with a 'test =' line"
+	else
+		hc_fails=$(printf '%s\n' "$hc" | while IFS= read -r l; do
+			printf '%s\n' "$l" | grep -qF 'node_ready' ||
+				echo "FAIL: section '## $RDY': healthcheck 'test =' line does not run node_ready: $l"
+			printf '%s\n' "$l" | grep -qF 'source /opt/ros/humble/setup.bash' ||
+				echo "FAIL: section '## $RDY': healthcheck 'test =' line does not source /opt/ros/humble/setup.bash: $l"
+			if printf '%s\n' "$l" | grep -qE '\[[[:space:]]*"CMD"[[:space:]]*,[[:space:]]*"[^"]*node_ready"'; then
+				echo "FAIL: section '## $RDY': healthcheck execs node_ready directly (no ROS environment): $l"
+			fi
+		done)
+		if [ -n "$hc_fails" ]; then
+			printf '%s\n' "$hc_fails"
+			failures=$((failures + $(printf '%s\n' "$hc_fails" | grep -c .)))
+		fi
+	fi
+fi
+
 # --- result -----------------------------------------------------------------
 if [ "$failures" -ne 0 ]; then
 	echo "FAILED: $failures check(s) failed"
