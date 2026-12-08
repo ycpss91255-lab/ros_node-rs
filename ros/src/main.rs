@@ -6,6 +6,7 @@
 
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use node_core::Prefixer;
 use node_ros::rclrs::*;
@@ -30,6 +31,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // `-p` beats both param files (repo < deployment < -p).
     let node = executor
         .create_node(NODE_NAME.arguments(node_ros::params::cli_param_args(std::env::args())))?;
+    // The core's `log` records go to this node's ROS logger (rosout).
+    node_ros::logging::install(&node)?;
 
     // Every handle stays alive until spin returns: rclrs undeclares a
     // parameter when its handle is dropped.
@@ -43,6 +46,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("parameter '{PREFIX_PARAM}': {e}"))?;
 
     let core = Prefixer::new(&*prefix.get());
+    let logger = node.logger().clone();
     let publisher =
         node.create_publisher::<StringMsg>(output.as_str().qos(output_qos.profile()))?;
     let _subscription = node.create_subscription(
@@ -52,7 +56,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 data: core.process(&msg.data),
             };
             if let Err(e) = publisher.publish(out) {
-                eprintln!("{NODE_NAME}: publish failed: {e}");
+                // A failed message must not stop the node; repeats are throttled.
+                log_error!(
+                    logger.throttle(Duration::from_secs(1)),
+                    "output/data: publish failed: {e}"
+                );
             }
         },
     )?;
