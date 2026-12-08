@@ -7,6 +7,8 @@
 #   test/sh/param_default_lint_test.sh script/lint/param_no_default.sh
 #   test/sh/readme_test.sh             README.md (#1: how to create a node
 #                                      repo from the template)
+#   test/sh/package_names_test.sh      package names only in
+#                                      test/package_names.sh (#8)
 
 setup() {
   load test_helper
@@ -31,5 +33,10 @@ run_spec() {
 
 @test "README.md explains the template (test/sh/readme_test.sh)" {
   run_spec readme_test.sh
+  [ "${status}" -eq 0 ]
+}
+
+@test "package names live only in test/package_names.sh (test/sh/package_names_test.sh)" {
+  run_spec package_names_test.sh
   [ "${status}" -eq 0 ]
 }
