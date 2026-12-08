@@ -10,7 +10,29 @@ on:
   workflow_dispatch:
 
 jobs:
+  merge-group-trust:
+    # The single source of build-worker's merge_group_same_repo. A
+    # merge_group payload names no head repository, so the worker's fork
+    # guard skips the build on a merge-queue run unless the caller passes
+    # 'true' (base#1587; the input defaults to 'false').
+    #
+    # Today this states 'true' outright, as vision_interfaces does: only a
+    # maintainer can put a pull request into the merge queue, so a queued
+    # group is trusted. When ycpss91255-lab/base#2592 ships
+    # merge_group_trust.sh under .base/dist/, replace this job's body with
+    # that check; the build-worker calls read it through `needs` and do
+    # not change.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      same_repo: 'true'
+    steps:
+      - name: Merge-queue groups are trusted (maintainer-only queue)
+        run: echo "same_repo=true (see ycpss91255-lab/base#2592)"
+
   call-docker-build:
+    needs: merge-group-trust
     # The build worker checks out and builds; it pushes no image and
     # touches no package, so the build call stays read-only. A called
     # workflow can only narrow this grant, never widen it.
@@ -19,6 +41,8 @@ jobs:
     uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
     with:
       image_name: ros_node-rs
+      # Run the build on merge-queue runs too; see merge-group-trust.
+      merge_group_same_repo: ${{ needs.merge-group-trust.outputs.same_repo }}
       # D15: amd64 + arm64. base maps each to a native GitHub-hosted runner
       # (linux/arm64 -> ubuntu-24.04-arm, free for public repos).
       platforms: linux/amd64,linux/arm64
