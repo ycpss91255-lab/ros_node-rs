@@ -67,15 +67,18 @@ export RS_ROS_CRATE_RE='^(rclrs|rcl|rcl_[a-z0-9_]+|rmw|rmw_[a-z0-9_]+|rcutils|ro
 
 # colcon build the fixture interface package + its Rust consumer once per
 # container run; records exit status + log, later specs reuse them.
+# Builds a writable copy of the fixtures (same reason as rs_stage_src:
+# the mount is read-only and cargo writes Cargo.lock next to the crate).
 rs_fixture_build_once() {
   local ws="${RS_WS}/fixtures_ws"
   if [[ ! -f "${ws}/build.status" ]]; then
-    mkdir -p "${ws}"
+    mkdir -p "${ws}/src"
+    cp -a "${RS_FIXTURES}/." "${ws}/src/"
     local rc=0
     (
       cd "${ws}" &&
         COLCON_LOG_PATH="${ws}/log" colcon build \
-          --base-paths "${RS_FIXTURES}" \
+          --base-paths "${ws}/src" \
           --build-base "${ws}/build" \
           --install-base "${ws}/install" \
           --event-handlers console_direct+
