@@ -144,9 +144,14 @@ message 的定義與欄位規則照 Autoware message-guidelines；使用者介�
       "required": ["ros__parameters"]
     }
   },
-  "required": ["/**"]
+  "required": ["/**"],
+  "additionalProperties": false
 }
 ```
+
+頂層的 `"additionalProperties": false` 讓 schema 本身拒絕 `/**` 以外的頂層 key（例如寫死 node 名稱的 `seggpt_rs:`），不靠工具另外檢查。
+
+驗證指令（在 devel-test 映像內執行；CI 的 `gate` 也跑這個）：`script/lint/param_schema.sh --repo .`，會以 `schema/<node>.schema.json` 檢查每個 `config/<node>.param.yaml`，缺 schema 也算失敗。
 
 Rust 片段（示意；rclrs 的確切 API 以範本 #1 實作時所用版本為準）：
 
