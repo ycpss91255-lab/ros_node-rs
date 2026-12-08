@@ -5,7 +5,7 @@
 # Usage: sh script/lint/param_no_default.sh <dir>...
 #   Scans *.rs files under each <dir>.
 #   Violation: prints "<file>:<line>: <reason>" per offending line, exit 1.
-#   Clean: exit 0. Nonexistent path (or no argument): exit 2.
+#   Clean: exit 0. Nonexistent path, no argument, or find/awk error: exit 2.
 #
 # A violation is a call to a rclrs 0.8 ParameterBuilder method that writes a
 # default value: .default( / .default_from_iter( / .default_string_array(
@@ -19,6 +19,7 @@
 #   - The `.` and the method name must be on the same line.
 #   - Byte-oriented: a non-ASCII char literal such as '中' is treated as a
 #     lifetime; this only matters if it hides or fakes a match.
+#   - Only method-call syntax: ParameterBuilder::default(b, v) is not caught.
 #   - .discriminate(...) closures are not checked (open question).
 
 if [ "$#" -eq 0 ]; then
@@ -61,9 +62,10 @@ FNR == 1 { reset() }
 		if (c2 == "//") break
 		if (c2 == "/*") { depth = 1; i += 2; continue }
 		if (c == "\"") { instr = 1; raw = -1; i++; continue }
-		# raw string: r"..", r#".."#, br#".."# (r not part of an identifier)
-		if (c == "r" && (i == 1 || substr(line, i - 1, 1) !~ /[A-Za-z0-9_]/ || \
-		    (substr(line, i - 1, 1) == "b" && (i == 2 || substr(line, i - 2, 1) !~ /[A-Za-z0-9_]/)))) {
+		# raw string: r"..", r#".."#, br#".."#, cr#".."# (r not inside an identifier)
+		# guard i > 1 / i > 2: busybox substr(s, 0, 1) returns the 1st char, not ""
+		p1 = i > 1 ? substr(line, i - 1, 1) : ""; p2 = i > 2 ? substr(line, i - 2, 1) : ""
+		if (c == "r" && (p1 !~ /[A-Za-z0-9_]/ || ((p1 == "b" || p1 == "c") && p2 !~ /[A-Za-z0-9_]/))) {
 			j = i + 1; h = ""
 			while (substr(line, j, 1) == "#") { h = h "#"; j++ }
 			if (substr(line, j, 1) == "\"") {
@@ -73,7 +75,7 @@ FNR == 1 { reset() }
 		# char literal vs lifetime
 		if (c == "\047") {
 			if (substr(line, i + 1, 1) == "\\") {
-				j = i + 2
+				j = i + 3	# skip the escaped char too: an escaped quote must not end the literal
 				while (j <= n && substr(line, j, 1) != "\047") j++
 				code = code "\047\047"; i = j + 1; continue
 			}
@@ -81,8 +83,7 @@ FNR == 1 { reset() }
 		}
 		code = code c; i++
 	}
-	if (code ~ /\.[ \t]*default(_from_iter|_string_array)?[ \t]*\(/) {
-		match(code, /\.[ \t]*default(_from_iter|_string_array)?[ \t]*\(/)
+	if (match(code, /\.[ \t]*default(_from_iter|_string_array)?[ \t]*\(/)) {
 		m = substr(code, RSTART, RLENGTH); sub(/^\.[ \t]*/, "", m); sub(/[ \t]*\($/, "", m)
 		print FILENAME ":" FNR ": parameter default in code (." m "); put it in config/<node>.param.yaml"
 	}
@@ -90,8 +91,15 @@ FNR == 1 { reset() }
 '
 
 out=$(for p in "$@"; do
-	find "$p" -type f -name '*.rs' -exec awk "$AWK" {} +
+	find "$p" -type f -name '*.rs' -exec awk "$AWK" {} + || exit
 done)
+st=$?
+# Fail closed: a find/awk error must not look like a clean scan.
+if [ "$st" -ne 0 ]; then
+	[ -n "$out" ] && printf '%s\n' "$out"
+	echo "$0: scan failed (find/awk exit $st)" >&2
+	exit 2
+fi
 
 if [ -n "$out" ]; then
 	printf '%s\n' "$out"
