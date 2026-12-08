@@ -16,3 +16,23 @@
 #
 #   local-hello:
 #       @./local.sh
+
+# Everything below runs in Docker; nothing is built on the host.
+
+# Build the devel-test image, then run test/bats/unit/ in it (ROS 2 Humble,
+# repo mounted read-only) and test/bats/repo/ in the test-tools image.
+# Usage: just test [bats args...]
+[positional-arguments]
+test *args:
+    ./script/local/test.sh "$@"
+
+# cargo fmt --check + cargo clippy (warnings are errors) in the devel image.
+lint:
+    ./script/local/lint.sh
+
+# Build the devel image, then cargo build the workspace in it (output in
+# target/).
+# Usage: just build [cargo build args...]
+[positional-arguments]
+build *args:
+    ./script/local/build.sh "$@"
