@@ -83,7 +83,8 @@ multi_line_chain.rs|7
 default_from_iter.rs|6
 default_string_array.rs|7
 after_slashes_in_string.rs|6
-after_block_comment.rs|5'
+after_block_comment.rs|5
+after_escaped_char_literal.rs|6'
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
