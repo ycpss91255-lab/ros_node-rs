@@ -9,6 +9,11 @@
 //! Level mapping: trace/debug -> DEBUG, info -> INFO, warn -> WARN,
 //! error -> ERROR. Which records are printed is up to the ROS logger's
 //! level (`--log-level`), not to `log`'s filter.
+//!
+//! Every record goes out under the node's logger name, from one call site
+//! in this module: the file, line and function of a ROS log entry point
+//! here, not at the `log::warn!` that produced it. The forwarder does not
+//! throttle; a record that can repeat must be limited where it is logged.
 
 use log::{Level, LevelFilter, Log, Metadata, Record, SetLoggerError};
 use rclrs::{LogSeverity, Logger, Node, ToLogParams};
@@ -24,7 +29,9 @@ pub fn severity(level: Level) -> LogSeverity {
 }
 
 /// Makes `node`'s ROS logger the process-wide `log` logger. Fails if a
-/// `log` logger is already installed.
+/// `log` logger is already installed, including by an earlier call: call it
+/// once per process. With several nodes in one process, the node passed
+/// first receives every record.
 pub fn install(node: &Node) -> Result<(), SetLoggerError> {
     log::set_boxed_logger(Box::new(RosLog {
         logger: node.logger().clone(),
