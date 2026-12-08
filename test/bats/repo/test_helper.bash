@@ -6,7 +6,7 @@ RS_SRC="${RS_SRC:-$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)}"
 export RS_SRC
 
 # Package names (PKG: ROS package, CORE: core crate), kept in one file.
-# shellcheck source=../../package_names.sh
+# shellcheck source=SCRIPTDIR/../../package_names.sh
 source "${RS_SRC}/test/package_names.sh"
 export PKG CORE
 

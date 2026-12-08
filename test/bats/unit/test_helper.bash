@@ -9,7 +9,7 @@ RS_FIXTURES="${RS_SRC}/test/fixtures"
 export RS_SRC RS_WS
 
 # Package names (PKG: ROS package, CORE: core crate), kept in one file.
-# shellcheck source=../../package_names.sh
+# shellcheck source=SCRIPTDIR/../../package_names.sh
 source "${RS_SRC}/test/package_names.sh"
 export PKG CORE
 export CARGO_TARGET_DIR="${RS_WS}/target"
