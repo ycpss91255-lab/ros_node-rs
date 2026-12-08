@@ -71,3 +71,29 @@ rs_in() {
   docker run --rm --entrypoint /bin/bash "${opts[@]}" "${image}" -c \
     'if [ -n "${ROS_DISTRO:-}" ] && [ -f "/opt/ros/${ROS_DISTRO}/setup.bash" ]; then source "/opt/ros/${ROS_DISTRO}/setup.bash"; fi; '"$1"
 }
+
+# rs_cargo_probe <image>: as uid 4242 (no account, HOME=/tmp), fetch and
+# build a crate the image did not pre-fetch (needs network to crates.io),
+# so cargo must take its locks (.package-cache*), write the registry and
+# record last-use data in the .global-cache sqlite db (which also needs a
+# journal file next to it). Cargo exits 0 when it cannot save last-use
+# data, and prints its warning (SQLITE_READONLY_DIRECTORY) only with -v,
+# so every cargo call is -v and the output is returned for the caller to
+# check for `warning:` lines. The second fetch is the one that updates
+# last-use rows for crates already in the db.
+rs_cargo_probe() {
+  # shellcheck disable=SC2016 # expanded in the container
+  rs_in "$1" --user 4242:4242 -e HOME=/tmp -e CARGO_NET_OFFLINE=false -- '
+    if ls "${CARGO_HOME}"/registry/cache/*/itoa-1.0.11.crate >/dev/null 2>&1; then
+      echo "itoa 1.0.11 is pre-fetched in the image: pick another probe crate"; exit 2
+    fi
+    d="$(mktemp -d)" && mkdir -p "${d}/src" &&
+    printf "[package]\nname = \"probe\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[dependencies]\nitoa = \"=1.0.11\"\n" >"${d}/Cargo.toml" &&
+    echo "fn main() { let _ = itoa::Buffer::new(); }" >"${d}/src/main.rs" &&
+    cargo -v fetch --manifest-path "${d}/Cargo.toml" &&
+    cargo -v fetch --manifest-path "${d}/Cargo.toml" &&
+    CARGO_TARGET_DIR="${d}/target" cargo -v build --manifest-path "${d}/Cargo.toml" &&
+    for f in .package-cache .package-cache-mutate .global-cache; do
+      if [ -w "${CARGO_HOME}/${f}" ]; then echo "writable: ${f}"; else echo "NOT writable: ${f}"; fi
+    done'
+}

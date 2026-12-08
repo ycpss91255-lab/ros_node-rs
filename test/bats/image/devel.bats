@@ -1,19 +1,23 @@
 #!/usr/bin/env bats
-# ros_node-rs#1 follow-up (shared image): the devel image's user is fixed
-# -- USER_NAME=user, uid 1000 -- whatever account builds it. base's build
-# passes the host's name/uid as USER_NAME / USER_UID build args; building
-# with a foreign name/uid here stands in for any host and must not change
-# the image user. CARGO_HOME (with the pre-fetched crates) must be usable
-# by any uid, not only the image user.
+# ros_node-rs#1 shared image: devel follows base's convention -- its user
+# is the one the build is handed (USER_NAME / USER_UID / USER_GID build
+# args, which base's build fills from the host account). devel is local
+# only and never published; rust-base is what consumers FROM. Building
+# with a made-up host account (hostperson / 4321) stands in for any host:
+# the image user must be exactly that account. CARGO_HOME (with the
+# pre-fetched crates) must still be usable by any uid.
 
 load test_helper
 
 DEVEL_TAG="${RS_SPEC_REPO}:devel-foreign-host"
+HOST_USER=hostperson
+HOST_UID=4321
+HOST_GID=4321
 
 setup_file() {
   rs_build_once devel "${DEVEL_TAG}" \
-    --build-arg USER_NAME=hostperson --build-arg USER_GROUP=hostperson \
-    --build-arg USER_UID=4321 --build-arg USER_GID=4321
+    --build-arg USER_NAME="${HOST_USER}" --build-arg USER_GROUP="${HOST_USER}" \
+    --build-arg USER_UID="${HOST_UID}" --build-arg USER_GID="${HOST_GID}"
 }
 
 @test "devel builds with a foreign host user's build args" {
@@ -21,16 +25,32 @@ setup_file() {
   [ "${output}" = "0" ] || { rs_build_log "${DEVEL_TAG}" | tail -40; false; }
 }
 
-@test "devel image user is 'user' (id -un) regardless of the host account" {
+@test "devel image user is the USER_NAME it was built with (id -un)" {
   run docker run --rm --entrypoint id "${DEVEL_TAG}" -un
-  echo "id -un=${output}"
-  [ "${output}" = "user" ]
+  echo "id -un=${output} want ${HOST_USER}"
+  [ "${output}" = "${HOST_USER}" ]
 }
 
-@test "devel image user has uid 1000 (id -u) regardless of the host uid" {
+@test "devel image user has the USER_UID it was built with (id -u)" {
   run docker run --rm --entrypoint id "${DEVEL_TAG}" -u
-  echo "id -u=${output}"
-  [ "${output}" = "1000" ]
+  echo "id -u=${output} want ${HOST_UID}"
+  [ "${output}" = "${HOST_UID}" ]
+}
+
+@test "devel image user has the USER_GID it was built with (id -g)" {
+  run docker run --rm --entrypoint id "${DEVEL_TAG}" -g
+  echo "id -g=${output} want ${HOST_GID}"
+  [ "${output}" = "${HOST_GID}" ]
+}
+
+@test "devel HOME is /home/<USER_NAME> (env and passwd entry)" {
+  # shellcheck disable=SC2016 # expanded in the container
+  run docker run --rm --entrypoint bash "${DEVEL_TAG}" -c \
+    'echo "env=${HOME}"; echo "passwd=$(getent passwd "$(id -un)" | cut -d: -f6)"'
+  echo "${output} want /home/${HOST_USER}"
+  [ "${status}" -eq 0 ]
+  grep -qx "env=/home/${HOST_USER}" <<<"${output}"
+  grep -qx "passwd=/home/${HOST_USER}" <<<"${output}"
 }
 
 @test "devel: any uid can write the Cargo registry under CARGO_HOME" {

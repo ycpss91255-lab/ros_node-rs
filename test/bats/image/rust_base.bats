@@ -45,6 +45,15 @@ setup_file() {
   [ -z "${output}" ]
 }
 
+@test "rust-base: /etc/passwd has no account with uid >= 1000 (no host account baked in)" {
+  # nobody (65534) ships with the distro and is the one allowed exception.
+  run rs_in "${RUST_BASE_TAG}" -- \
+    'awk -F: "\$3 >= 1000 && \$1 != \"nobody\" {print}" /etc/passwd'
+  echo "accounts with uid >= 1000: ${output:-<none>}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+}
+
 @test "rust-base is ROS 2 Humble" {
   run docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${RUST_BASE_TAG}"
   [ "${status}" -eq 0 ]

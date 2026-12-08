@@ -107,7 +107,32 @@ workflow_events() {
     else
       # no ref guard on the job: the workflow itself must only push main
       [ -n "${branches}" ]
-      ! grep -qvx 'main' <<<"${branches}"
+      # (a bare `! cmd` never fails a bats test)
+      [ -z "$(grep -vx 'main' <<<"${branches}" || true)" ]
     fi
+  done <<<"${output}"
+}
+
+@test "the publish job serialises per ref (concurrency: group has the ref, cancel-in-progress: false)" {
+  # Two pushes to one ref must publish one after the other, never
+  # interleaved and never cancelled half-way (a cancelled publish can
+  # leave a tag pointing at a partial manifest). Job-level concurrency,
+  # else the workflow's. cancel-in-progress must be stated as false.
+  run publish_jobs
+  [ -n "${output}" ]
+  local f job scope group cancel
+  while IFS=$'\t' read -r f job; do
+    if yq -e ".jobs.\"${job}\" | has(\"concurrency\")" "${f}" >/dev/null 2>&1; then
+      scope=".jobs.\"${job}\".concurrency"
+    else
+      scope=".concurrency"
+    fi
+    # `concurrency: <string>` is a bare group with cancel-in-progress unset.
+    group="$(yq "${scope} | ((select(tag == \"!!str\") | .), (select(tag == \"!!map\") | .group // \"\"))" "${f}")"
+    # tostring, not `// default`: yq's `//` also replaces a literal false.
+    cancel="$(yq "${scope} | select(tag == \"!!map\") | .[\"cancel-in-progress\"] | tostring" "${f}")"
+    echo "${f}: ${job}: ${scope}: group=[${group:-<none>}] cancel-in-progress=[${cancel:-<unset>}]"
+    [[ "${group}" =~ github\.(ref|ref_name)([^_a-z]|$) ]]
+    [ "${cancel}" = "false" ]
   done <<<"${output}"
 }
