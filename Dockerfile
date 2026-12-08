@@ -382,8 +382,10 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get dist-upgrade -y \
 # Rust toolchain at an absolute /opt path (see the CONVENTION note below),
 # owned by the image user so cargo can write its registry cache. 1.85 is
 # rclrs 0.8's MSRV. rustup-init picks the host triple, so amd64 and arm64
-# both work. cargo-ament-build is what colcon-ros-cargo invokes.
+# both work. cargo-ament-build is what colcon-ros-cargo invokes; pinned
+# so a rebuild does not pick up a new release silently.
 ARG RUST_VERSION="1.85.0"
+ARG CARGO_AMENT_BUILD_VERSION="0.1.11"
 ENV RUSTUP_HOME="/opt/rust/rustup" \
     CARGO_HOME="/opt/rust/cargo"
 ENV PATH="${CARGO_HOME}/bin:${PATH}"
@@ -392,7 +394,7 @@ SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
         sh -s -- -y --no-modify-path --profile minimal \
             --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy && \
-    cargo install --locked cargo-ament-build && \
+    cargo install --locked "cargo-ament-build@${CARGO_AMENT_BUILD_VERSION}" && \
     rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
     chown -R "${USER}":"${GROUP}" /opt/rust
 
