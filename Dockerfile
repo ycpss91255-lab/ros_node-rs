@@ -609,6 +609,17 @@ FROM devel AS devel-test
 # hadolint ignore=DL3066
 USER root
 
+# ros_node-rs: script/lint/param_schema.sh validates config/*.param.yaml
+# against schema/*.schema.json (draft-07). python3-jsonschema (3.2.0 on
+# Ubuntu 22.04) is test-only, so it lives here and not in devel; PyYAML
+# already comes with the ROS base image.
+RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
+        python3-jsonschema \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    dpkg-query -W > /usr/local/share/base/packages.txt
+
 # Lint tools (from pre-built test-tools image; see TEST_TOOLS_IMAGE at top)
 COPY --from=test-tools-stage /usr/local/bin/shellcheck /usr/local/bin/shellcheck
 COPY --from=test-tools-stage /usr/local/bin/hadolint /usr/local/bin/hadolint
