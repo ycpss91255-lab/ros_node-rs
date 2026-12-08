@@ -284,7 +284,7 @@ Rust 片段（核心，示意）：
 tracing::warn!(port = "frame", "input frame dropped: decode failed");
 ```
 
-外層把 `tracing` 事件轉成 ROS log（等級對應：trace/debug→DEBUG、info→INFO、warn→WARN、error→ERROR）。
+外層把 `tracing` 事件轉成 ROS log（等級對應：trace/debug→DEBUG、info→INFO、warn→WARN、error→ERROR）。外層轉送時依呼叫位置（record 的 file＋line）限流：同一個位置每秒最多轉送一筆，所有等級都適用（`node_ros::logging::Throttle`），所以核心不必自己限流。
 
 來源：Autoware console-logging、D9。
 
@@ -335,11 +335,11 @@ match core.process(frame) {
 規定（ros_node-rs#1 Q6 決定：node 自己回報就緒，檢查指令只讀本機狀態）：
 
 - 「就緒」＝「生命週期」一節的初始化全部完成（參數宣告與驗證、endpoint 建立、核心初始化）。
-- **就緒檔**：node 啟動時，`node_ros::ready` 先刪掉這個 node 舊的就緒檔（容器重啟後留下的檔案不算就緒）；初始化全部完成後寫入就緒檔，內容是 node 的 PID；node 正常結束（含收到 SIGINT／SIGTERM）時刪除就緒檔。
+- **就緒檔**：node 啟動時，`node_ros::ready` 先刪掉這個 node 舊的就緒檔（容器重啟後留下的檔案不算就緒）；初始化全部完成後寫入就緒檔，內容是 node 的 PID 加一個空白再加行程的 starttime（`/proc/<pid>/stat` 的第 22 欄，例：`1234 567890`），PID 被別的行程重用時不會被誤判為就緒；node 正常結束（含收到 SIGINT／SIGTERM）時刪除就緒檔。
 - 就緒檔路徑：`<目錄>/<檔名>`。
   - 目錄：環境變數 `ROS_NODE_READY_DIR`，未設定（或為空）時用 `/tmp/ros_node_ready`。這是執行期的約定，不是 ROS 參數，所以不違反「程式內不寫參數預設值」（D50）。
   - 檔名：node 完整名稱去掉開頭的 `/`，其餘 `/` 換成 `.`。例：`/vision/seggpt_rs` → `vision.seggpt_rs`。
-- **檢查指令** `node_ready <node 完整名稱>`（`node_ros` 的 bin，安裝在 `lib/node_ros/`，也可用 `ros2 run node_ros node_ready <node>`）：就緒檔存在、而且裡面的 PID 還活著，回傳 0；否則回傳 1；沒給參數時回傳 2 並印出用法。
+- **檢查指令** `node_ready <node 完整名稱>`（`node_ros` 的 bin，安裝在 `lib/node_ros/`，也可用 `ros2 run node_ros node_ready <node>`）：就緒檔存在、裡面的 PID 還活著、而且該行程的 starttime 與檔案相符，回傳 0；否則回傳 1（只有 PID 的舊格式一律當成未就緒）；用法錯誤（`-h`／`--help`、沒給參數、多個參數、空名稱或只有 `/`）回傳 2 並印出用法。
 - node 被 SIGKILL 時就緒檔會留下，但 PID 已不存在，`node_ready` 仍回傳非 0。
 - 此指令供 base 的 Docker healthcheck 使用，對齊 ycpss91255-lab/base#1627（TOML 支援 `healthcheck` 與 `depends_on: condition: service_healthy`）與其子項 ycpss91255-lab/base#1940（每個 service 可選的 `healthcheck` 表：`test`、`interval`、`timeout`、`retries`、`start_period`）。兩者於 2026-12-08 仍為 open；之後欄位若改變，只影響下面的 TOML 範例，不影響指令的形式。
 
@@ -367,8 +367,8 @@ Rust 片段（範例 node `ros/src/main.rs` 的用法）：
 let mut readiness = node_ros::ready::Readiness::begin(&node)?; // 刪掉舊檔
 // ... 宣告參數、建立 endpoint、初始化核心 ...
 node_ros::shutdown::halt_on_signals(executor.commands().clone())?; // SIGINT/SIGTERM 讓 spin 結束
-readiness.ready()?;                                             // 寫入 PID
-executor.spin(SpinOptions::default());
+readiness.ready()?;                                             // 寫入 PID 與 starttime
+executor.spin(SpinOptions::default()).first_error()?;
 readiness.finish()?;                                            // 正常結束時刪檔
 ```
 
