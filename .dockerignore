@@ -17,3 +17,6 @@ coverage/
 .docker.xauth
 log/
 /deploy/
+
+# cargo output of `just build`
+/target/

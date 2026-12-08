@@ -20,6 +20,7 @@ docker compose --env-file .env.generated --profile test run --rm -T --no-deps \
   -v "${repo_root}:/src/ros_node-rs:ro" \
   -e RS_SRC=/src/ros_node-rs \
   -e RS_WS=/tmp/rs_ws \
+  -e CARGO_NET_OFFLINE=true \
   test \
   bash -c 'source "/opt/ros/${ROS_DISTRO}/setup.bash" && exec bats --print-output-on-failure "$@" "${RS_SRC}/test/bats/unit"' \
   bats "$@" || rc=$?

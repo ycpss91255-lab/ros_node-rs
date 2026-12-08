@@ -457,6 +457,20 @@ RUN cat "${CONFIG_DIR}"/shell/bashrc >> "${HOME}/.bashrc" && \
     "${CONFIG_DIR}"/shell/tmux/setup.sh && \
     sudo rm -rf "${CONFIG_DIR}"
 
+# ros_node-rs: pre-fetch the Cargo workspace's crates into ${CARGO_HOME}
+# so `just test` can run cargo offline (CARGO_NET_OFFLINE). Manifests and
+# lock only, with stub sources, so editing code does not re-fetch. The
+# fallback resolver keeps lock-less resolution (e.g. the colcon fixture)
+# on crates that support the image's Rust.
+ENV CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS="fallback"
+COPY --chown="${USER}":"${GROUP}" Cargo.toml Cargo.lock /tmp/cargo-fetch/
+COPY --chown="${USER}":"${GROUP}" core/Cargo.toml /tmp/cargo-fetch/core/
+COPY --chown="${USER}":"${GROUP}" ros/Cargo.toml /tmp/cargo-fetch/ros/
+RUN mkdir -p /tmp/cargo-fetch/core/src /tmp/cargo-fetch/ros/src && \
+    touch /tmp/cargo-fetch/core/src/lib.rs /tmp/cargo-fetch/ros/src/lib.rs && \
+    cargo fetch --locked --manifest-path /tmp/cargo-fetch/Cargo.toml && \
+    rm -rf /tmp/cargo-fetch
+
 # CONVENTION: bake self-built artifacts at an ABSOLUTE /opt/... path,
 # never under $HOME.
 #
