@@ -3,8 +3,10 @@
 //! and nothing after it (e.g. deleting the ready file) runs.
 //!
 //! [`halt_on_signals`] makes the first SIGINT or SIGTERM halt the executor's
-//! spinning; a second one gets the default action (the handler resets
-//! itself), so a stuck node can still be interrupted.
+//! spinning. Each handler resets itself (`SA_RESETHAND`): a second signal of
+//! the same kind gets the default action, so a stuck node can still be
+//! interrupted. A SIGTERM after a SIGINT (or the reverse) is still caught,
+//! and does nothing more.
 
 use std::io;
 use std::os::fd::RawFd;
@@ -19,9 +21,13 @@ static PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
 extern "C" fn on_signal(_: libc::c_int) {
     let fd = PIPE_WRITE.load(Ordering::Relaxed);
     if fd >= 0 {
-        // SAFETY: write(2) is async-signal-safe; the buffer is valid.
+        // SAFETY: write(2) and errno access are async-signal-safe; the
+        // buffer is valid. errno is restored so the interrupted code does
+        // not see write's. The write end is non-blocking: never stalls here.
         unsafe {
+            let errno = *libc::__errno_location();
             libc::write(fd, [1u8].as_ptr().cast(), 1);
+            *libc::__errno_location() = errno;
         }
     }
 }
@@ -30,11 +36,21 @@ extern "C" fn on_signal(_: libc::c_int) {
 /// `commands` so its `spin` returns. Call once, before spinning.
 pub fn halt_on_signals(commands: Arc<ExecutorCommands>) -> io::Result<()> {
     let mut fds: [RawFd; 2] = [-1; 2];
-    // SAFETY: fds has room for the two descriptors pipe(2) returns.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+    // SAFETY: fds has room for the two descriptors pipe2(2) returns.
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
         return Err(io::Error::last_os_error());
     }
     let [read_fd, write_fd] = fds;
+    // SAFETY: write_fd was just created; F_SETFL with O_NONBLOCK is valid.
+    if unsafe { libc::fcntl(write_fd, libc::F_SETFL, libc::O_NONBLOCK) } != 0 {
+        let e = io::Error::last_os_error();
+        // SAFETY: both descriptors were just created and are owned here.
+        unsafe {
+            libc::close(read_fd);
+            libc::close(write_fd);
+        }
+        return Err(e);
+    }
     if PIPE_WRITE
         .compare_exchange(-1, write_fd, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
