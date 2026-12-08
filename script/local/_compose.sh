@@ -24,11 +24,6 @@ rs_compose_run() {
   shift
   if [[ "${mode}" == ro ]]; then
     opts=(-e CARGO_TARGET_DIR=/tmp/target "${opts[@]}")
-  else
-    # The image user is fixed (uid 1000); run as the host account so the
-    # writes on the rw mount (target/) succeed and stay owned by it.
-    # CARGO_HOME is writable by any uid.
-    opts=(--user "$(id -u):$(id -g)" "${opts[@]}")
   fi
   # compose needs the values build.sh (re)wrote to .env.generated
   # (IMAGE_NAME, PRIVILEGED, ...); base wrappers source the same file.

@@ -326,11 +326,21 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get dist-upgrade -y \
 # colcon-ros-cargo invokes; pinned so a rebuild does not pick up a new
 # release silently.
 #
-# CARGO_HOME (minus bin/) ends a+rwX: whichever uid a consumer runs cargo
-# as must be able to add crates to the shared registry. Plain a+rwX, not a
-# sticky directory: cargo rewrites files another uid created (the
-# .package-cache lock, the registry index cache), which a sticky bit would
-# forbid.
+# CARGO_HOME is shared by every uid a consumer runs cargo as, so only what
+# cargo must write is open:
+#   CARGO_HOME/ (root, 0755), bin/, env, .crates*   closed: nobody can
+#       plant a config.toml or replace the toolchain / the sourced env
+#   registry/, git/ (a+rwX, no sticky bit)  crate downloads by any uid;
+#       cargo rewrites index-cache files another uid created, which a
+#       sticky bit would forbid
+#   .package-cache, .package-cache-mutate (0666)  cargo's lock files;
+#       flock needs the file, not the directory
+#   .global-cache  cargo's last-use sqlite db. sqlite creates and deletes
+#       a -journal file NEXT TO the db on every write, which a 0755
+#       CARGO_HOME forbids, so the db lives in /opt/rust/cargo-db (1777:
+#       any uid can create its journal, nobody can replace the root-owned
+#       db) and CARGO_HOME/.global-cache is a symlink to it (sqlite
+#       resolves the link and journals beside the real file).
 ARG RUST_VERSION="1.85.0"
 ARG CARGO_AMENT_BUILD_VERSION="0.1.11"
 ENV RUSTUP_HOME="/opt/rust/rustup" \
@@ -341,8 +351,26 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
             --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy && \
     cargo install --locked "cargo-ament-build@${CARGO_AMENT_BUILD_VERSION}" && \
     rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
-    mkdir -p "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
-    find "${CARGO_HOME}" -path "${CARGO_HOME}/bin" -prune -o -exec chmod a+rwX {} +
+    mkdir -m 0777 "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
+    touch "${CARGO_HOME}/.package-cache" "${CARGO_HOME}/.package-cache-mutate" && \
+    chmod 0666 "${CARGO_HOME}/.package-cache" "${CARGO_HOME}/.package-cache-mutate" && \
+    mkdir -m 1777 /opt/rust/cargo-db && \
+    if [ -f "${CARGO_HOME}/.global-cache" ]; then \
+        mv "${CARGO_HOME}/.global-cache" /opt/rust/cargo-db/.global-cache; \
+    else \
+        touch /opt/rust/cargo-db/.global-cache; \
+    fi && \
+    chmod 0666 /opt/rust/cargo-db/.global-cache && \
+    ln -s /opt/rust/cargo-db/.global-cache "${CARGO_HOME}/.global-cache" && \
+    chmod 0755 "${CARGO_HOME}" && \
+    chmod -R go-w "${CARGO_HOME}/bin" && \
+    find "${CARGO_HOME}" -maxdepth 1 -type f \
+        ! -name .package-cache ! -name .package-cache-mutate \
+        -exec chmod go-w {} +
+
+# Lock-less resolution (a downstream colcon build, the test fixture) picks
+# crates that support the image's Rust instead of failing on newer MSRVs.
+ENV CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS="fallback"
 
 # ros:<distro> sets ENTRYPOINT ["/ros_entrypoint.sh"]; clear it, the
 # consumer decides how its container starts.
@@ -356,22 +384,26 @@ ARG DEBIAN_FRONTEND=noninteractive
 # hadolint tracks SHELL per stage (see rust-base).
 SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
 
-# ros_node-rs: fixed image user `user`, uid/gid 1000, whatever account
-# builds the image. base passes the host account (local builds) or `ci`
-# (CI) as USER_NAME / USER_UID / ... build args; they are deliberately not
-# read, so local, CI and published images share one user and one cache.
-# Handles a base image that already has uid/gid 1000.
-RUN if getent group 1000 >/dev/null; then \
-        groupmod -n user "$(getent group 1000 | cut -d: -f1)"; \
+# devel image user: the account the build is handed (base fills
+# USER_NAME / USER_UID / ... from the host account), as in base's own
+# layout. devel is local only; rust-base, which consumers FROM, has no
+# user. Create user (handle UID/GID conflicts).
+ARG USER_NAME="user"
+ARG USER_GID=1000
+ARG USER_UID=1000
+ARG USER_GROUP="user"
+RUN if getent group "${USER_GID}" >/dev/null; then \
+        groupmod -n "${USER_GROUP}" "$(getent group "${USER_GID}" | cut -d: -f1)"; \
     else \
-        groupadd -g 1000 user; \
+        groupadd -g "${USER_GID}" "${USER_GROUP}"; \
     fi && \
-    if getent passwd 1000 >/dev/null; then \
-        usermod -l user -d /home/user -m "$(getent passwd 1000 | cut -d: -f1)"; \
+    if getent passwd "${USER_UID}" >/dev/null; then \
+        usermod -l "${USER_NAME}" -d "/home/${USER_NAME}" -m \
+            "$(getent passwd "${USER_UID}" | cut -d: -f1)"; \
     else \
-        useradd -m -l -s /bin/bash -u 1000 -g 1000 user; \
+        useradd -m -l -s /bin/bash -u "${USER_UID}" -g "${USER_GID}" "${USER_NAME}"; \
     fi && \
-    echo "user ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
+    echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
 
 # tool-pin: unpinned devel-apt-packages -- same as the sys stage above:
 # unversioned apt packages on a moving base image.
@@ -394,8 +426,8 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install
 ############################## devel ##############################
 FROM devel-base AS devel
 
-ARG USER="user"
-ARG GROUP="user"
+ARG USER="${USER_NAME}"
+ARG GROUP="${USER_GROUP}"
 ARG ENTRYPOINT_FILE="script/entrypoint.sh"
 ARG CONFIG_DIR="/tmp/config"
 # Layered config/ override (template#254): two sequential COPYs into
@@ -464,11 +496,9 @@ COPY --chown="${USER}":"${GROUP}" --chmod=0755 "${CONFIG_SRC}" "${CONFIG_DIR}"
 
 # ros_node-rs: pre-fetch the Cargo workspace's crates into ${CARGO_HOME}
 # so `just test` can run cargo offline (CARGO_NET_OFFLINE). Manifests and
-# lock only, with stub sources, so editing code does not re-fetch. The
-# fallback resolver keeps lock-less resolution (e.g. the colcon fixture)
-# on crates that support the image's Rust. Runs as root, then CARGO_HOME
-# is reopened to any uid (see rust-base).
-ENV CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS="fallback"
+# lock only, with stub sources, so editing code does not re-fetch. Runs
+# as root; what it adds to registry/ is then reopened to any uid (the
+# CARGO_HOME layout is described in rust-base).
 COPY Cargo.toml Cargo.lock /tmp/cargo-fetch/
 COPY core/Cargo.toml /tmp/cargo-fetch/core/
 COPY ros/Cargo.toml /tmp/cargo-fetch/ros/
@@ -476,7 +506,7 @@ RUN mkdir -p /tmp/cargo-fetch/core/src /tmp/cargo-fetch/ros/src && \
     touch /tmp/cargo-fetch/core/src/lib.rs /tmp/cargo-fetch/ros/src/lib.rs && \
     cargo fetch --locked --manifest-path /tmp/cargo-fetch/Cargo.toml && \
     rm -rf /tmp/cargo-fetch && \
-    find "${CARGO_HOME}" -path "${CARGO_HOME}/bin" -prune -o -exec chmod a+rwX {} +
+    chmod -R a+rwX "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
 
 USER "${USER}"
 
@@ -485,7 +515,7 @@ USER "${USER}"
 # `WORKDIR "${HOME}/work"` below silently collapses to /work (BuildKit
 # emits `WARN: UndefinedVar`) and `docker inspect` reports the wrong
 # WorkingDir.
-ENV HOME="/home/${USER}"
+ENV HOME="/home/${USER_NAME}"
 
 # Setup shell, terminator, tmux. The bashrc append picks up the
 # bashrc.d bootstrap loop (template#254) which sources any *.sh
