@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks the structure of doc/node-spec.md (ros_node-rs#2, first slice).
+# Checks the structure of doc/node-spec.md (ros_node-rs#2).
 # Run: docker run --rm -v "$PWD":/w -w /w alpine:3.20 sh test/sh/node_spec_doc_test.sh
 # POSIX sh + busybox grep/awk only.
 
@@ -133,6 +133,55 @@ for sym in StepCommand StepStatus; do
 	grep -F "$sym" "$DOC" | grep -qF '不在本規範範圍' ||
 		fail "$sym not marked out of scope (no line with both '$sym' and '不在本規範範圍')"
 done
+
+# --- 8. -p beats -r; remap only applies while the param keeps its default ---
+# Decision recorded on ros_node-rs#2 (Q1, Q2).
+if has_heading "$OVR"; then
+	ovr_body=$(section "$OVR" | cut -d: -f2-)
+	printf '%s\n' "$ovr_body" |
+		grep -E '(^|[^-[:alnum:]_])-p([^-[:alnum:]_]|$)' |
+		grep -E '(^|[^-[:alnum:]_])-r([^-[:alnum:]_]|$)' |
+		grep -qF '優先' ||
+		fail "section '## $OVR' has no line with '-p', '-r' and '優先' (-p takes precedence over -r)"
+	printf '%s\n' "$ovr_body" | grep -iF 'remap' | grep -F '~/input/<port>' |
+		grep -qF '預設' ||
+		fail "section '## $OVR' has no line saying remap only applies while the param keeps its default '~/input/<port>' (needs 'remap', '~/input/<port>', '預設' on one line)"
+	if printf '%s\n' "$ovr_body" | grep -qF '待確認'; then
+		fail "section '## $OVR' still says 待確認 (the -p/-r precedence is decided)"
+	fi
+else
+	fail "cannot check -p/-r precedence: missing heading '## $OVR'"
+fi
+
+# --- 9. param file example carries the topic default ~/input/ ---------------
+PRM='參數'
+if has_heading "$PRM"; then
+	section "$PRM" | cut -d: -f2- |
+		awk '/^[[:space:]]*```ya?ml/ { inblk = 1; next } /^[[:space:]]*```/ { inblk = 0 } inblk' |
+		grep -qF '~/input/' ||
+		fail "section '## $PRM': no yaml example containing '~/input/' (topics.input.<port> default lives in the param file)"
+else
+	fail "cannot check param example: missing heading '## $PRM'"
+fi
+
+# --- 10. 待確認 only holds Q6 (health check command form) --------------------
+TBD='待確認'
+if has_heading "$TBD"; then
+	tbd_body=$(section "$TBD" | cut -d: -f2-)
+	items=$(printf '%s\n' "$tbd_body" | grep -E '^[[:space:]]*([0-9]+\.|[-*+])[[:space:]]')
+	n_items=$(printf '%s\n' "$items" | grep -c .)
+	[ "$n_items" -eq 1 ] ||
+		fail "section '## $TBD' should have exactly 1 list item (Q6 health check), has $n_items"
+	printf '%s\n' "$items" | grep -qF '健康檢查' ||
+		fail "section '## $TBD': no list item about 健康檢查 (Q6)"
+	for kw in remap QoS launch distro; do
+		if printf '%s\n' "$tbd_body" | grep -qiF "$kw"; then
+			fail "section '## $TBD' still mentions decided item '$kw'"
+		fi
+	done
+else
+	fail "missing heading '## $TBD'"
+fi
 
 # --- result -----------------------------------------------------------------
 if [ "$failures" -ne 0 ]; then
