@@ -211,10 +211,6 @@ ARG TEST_TOOLS_IMAGE
 # hadolint ignore=DL3006
 FROM ${BASE_IMAGE} AS sys
 
-ARG USER_NAME="user"
-ARG USER_GID=1000
-ARG USER_UID=1000
-ARG USER_GROUP="user"
 ARG TZ="Asia/Taipei"
 ARG APT_MIRROR_UBUNTU="tw.archive.ubuntu.com"
 ARG DEBIAN_FRONTEND=noninteractive
@@ -294,7 +290,108 @@ ENV LANG="en_US.UTF-8"
 ENV LANGUAGE="en_US:en"
 ENV TZ="${TZ}"
 
-# Create user (handle UID/GID conflicts)
+############################## rust-base ##############################
+# ros_node-rs: the shared image other repos `FROM` (published by CI as
+# <image>:<ref>-rust-base). ROS 2 (from BASE_IMAGE) + Rust + Rust interface
+# bindings + the colcon cargo plugins, and nothing per-user: it ends as
+# root, with no image user and no entrypoint, so each consumer adds its
+# own user layer and bringup.
+FROM sys AS rust-base
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# hadolint tracks SHELL per stage; the sys stage's pipefail is not seen here.
+SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
+
+# ros_node-rs: Rust bindings for ROS interfaces (rosidl_generator_rs) and
+# the colcon plugins that build ament_cargo packages. dist-upgrade so the
+# ROS debs (std_msgs, rcl_interfaces, ...) carry their generated rust/.
+# ROS_DISTRO comes from the ros:<distro> base image.
+RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get dist-upgrade -y \
+        -o Dpkg::Options::="--force-confdef" \
+        -o Dpkg::Options::="--force-confold" \
+        && \
+    /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
+        python3-pip \
+        "ros-${ROS_DISTRO}-rosidl-generator-rs" \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    pip3 install --no-cache-dir colcon-cargo colcon-ros-cargo && \
+    dpkg-query -W > /usr/local/share/base/packages.txt
+
+# Rust toolchain at an absolute /opt path (see the CONVENTION note in the
+# devel stage). 1.85 is rclrs 0.8's MSRV. rustup-init picks the host
+# triple, so amd64 and arm64 both work. cargo-ament-build is what
+# colcon-ros-cargo invokes; pinned so a rebuild does not pick up a new
+# release silently.
+#
+# CARGO_HOME is shared by every uid a consumer runs cargo as, so only what
+# cargo must write is open:
+#   CARGO_HOME/ (root, 0755), bin/, env, .crates*   closed: nobody can
+#       plant a config.toml or replace the toolchain / the sourced env
+#   registry/, git/ (a+rwX, no sticky bit)  crate downloads by any uid;
+#       cargo rewrites index-cache files another uid created, which a
+#       sticky bit would forbid
+#   .package-cache, .package-cache-mutate (0666)  cargo's lock files;
+#       flock needs the file, not the directory
+#   .global-cache  cargo's last-use sqlite db. sqlite creates and deletes
+#       a -journal file NEXT TO the db on every write, which a 0755
+#       CARGO_HOME forbids, so the db lives in /opt/rust/cargo-db (1777:
+#       any uid can create its journal, nobody can replace the root-owned
+#       db) and CARGO_HOME/.global-cache is a symlink to it (sqlite
+#       resolves the link and journals beside the real file).
+ARG RUST_VERSION="1.85.0"
+ARG CARGO_AMENT_BUILD_VERSION="0.1.11"
+ENV RUSTUP_HOME="/opt/rust/rustup" \
+    CARGO_HOME="/opt/rust/cargo"
+ENV PATH="${CARGO_HOME}/bin:${PATH}"
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+        sh -s -- -y --no-modify-path --profile minimal \
+            --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy && \
+    cargo install --locked "cargo-ament-build@${CARGO_AMENT_BUILD_VERSION}" && \
+    rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
+    mkdir -m 0777 "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
+    touch "${CARGO_HOME}/.package-cache" "${CARGO_HOME}/.package-cache-mutate" && \
+    chmod 0666 "${CARGO_HOME}/.package-cache" "${CARGO_HOME}/.package-cache-mutate" && \
+    mkdir -m 1777 /opt/rust/cargo-db && \
+    if [ -f "${CARGO_HOME}/.global-cache" ]; then \
+        mv "${CARGO_HOME}/.global-cache" /opt/rust/cargo-db/.global-cache; \
+    else \
+        touch /opt/rust/cargo-db/.global-cache; \
+    fi && \
+    chmod 0666 /opt/rust/cargo-db/.global-cache && \
+    ln -s /opt/rust/cargo-db/.global-cache "${CARGO_HOME}/.global-cache" && \
+    chmod 0755 "${CARGO_HOME}" && \
+    chmod -R go-w "${CARGO_HOME}/bin" && \
+    find "${CARGO_HOME}" -maxdepth 1 -type f \
+        ! -name .package-cache ! -name .package-cache-mutate \
+        -exec chmod go-w {} +
+
+# Lock-less resolution (a downstream colcon build, the test fixture) picks
+# crates that support the image's Rust instead of failing on newer MSRVs.
+ENV CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS="fallback"
+
+# ros:<distro> sets ENTRYPOINT ["/ros_entrypoint.sh"]; clear it, the
+# consumer decides how its container starts.
+ENTRYPOINT []
+
+############################## devel-base ##############################
+FROM rust-base AS devel-base
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# hadolint tracks SHELL per stage (see rust-base).
+SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
+
+# devel image user: the account the build is handed (base fills
+# USER_NAME / USER_UID / ... from the host account), as in base's own
+# layout. devel is local only; rust-base, which consumers FROM, has no
+# user. Create user (handle UID/GID conflicts).
+ARG USER_NAME="user"
+ARG USER_GID=1000
+ARG USER_UID=1000
+ARG USER_GROUP="user"
 RUN if getent group "${USER_GID}" >/dev/null; then \
         groupmod -n "${USER_GROUP}" "$(getent group "${USER_GID}" | cut -d: -f1)"; \
     else \
@@ -307,11 +404,6 @@ RUN if getent group "${USER_GID}" >/dev/null; then \
         useradd -m -l -s /bin/bash -u "${USER_UID}" -g "${USER_GID}" "${USER_NAME}"; \
     fi && \
     echo "${USER_NAME} ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
-
-############################## devel-base ##############################
-FROM sys AS devel-base
-
-ARG DEBIAN_FRONTEND=noninteractive
 
 # tool-pin: unpinned devel-apt-packages -- same as the sys stage above:
 # unversioned apt packages on a moving base image.
@@ -362,42 +454,6 @@ ARG CONFIG_SRC="config"
 #     rm -rf /var/lib/apt/lists/* && \
 #     dpkg-query -W > /usr/local/share/base/packages.txt
 
-# ros_node-rs: Rust bindings for ROS interfaces (rosidl_generator_rs) and
-# the colcon plugins that build ament_cargo packages. dist-upgrade so the
-# ROS debs (std_msgs, rcl_interfaces, ...) carry their generated rust/.
-# ROS_DISTRO comes from the ros:<distro> base image.
-RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get dist-upgrade -y \
-        -o Dpkg::Options::="--force-confdef" \
-        -o Dpkg::Options::="--force-confold" \
-        && \
-    /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
-        python3-pip \
-        "ros-${ROS_DISTRO}-rosidl-generator-rs" \
-        && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/* && \
-    pip3 install --no-cache-dir colcon-cargo colcon-ros-cargo && \
-    dpkg-query -W > /usr/local/share/base/packages.txt
-
-# Rust toolchain at an absolute /opt path (see the CONVENTION note below),
-# owned by the image user so cargo can write its registry cache. 1.85 is
-# rclrs 0.8's MSRV. rustup-init picks the host triple, so amd64 and arm64
-# both work. cargo-ament-build is what colcon-ros-cargo invokes; pinned
-# so a rebuild does not pick up a new release silently.
-ARG RUST_VERSION="1.85.0"
-ARG CARGO_AMENT_BUILD_VERSION="0.1.11"
-ENV RUSTUP_HOME="/opt/rust/rustup" \
-    CARGO_HOME="/opt/rust/cargo"
-ENV PATH="${CARGO_HOME}/bin:${PATH}"
-# hadolint tracks SHELL per stage; the sys stage's pipefail is not seen here.
-SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-        sh -s -- -y --no-modify-path --profile minimal \
-            --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy && \
-    cargo install --locked "cargo-ament-build@${CARGO_AMENT_BUILD_VERSION}" && \
-    rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git" && \
-    chown -R "${USER}":"${GROUP}" /opt/rust
-
 # The repo's BRINGUP -- not the container ENTRYPOINT. base's orchestrator
 # (below) is, and it SOURCES this file, so it holds only the repo's own
 # bringup: env for the workload, an overlay to source, a directory to
@@ -438,6 +494,20 @@ COPY --chown="${USER}":"${GROUP}" --chmod=0755 .base/dist/config "${CONFIG_DIR}"
 # pull). Files here overlay matching paths from layer 1.
 COPY --chown="${USER}":"${GROUP}" --chmod=0755 "${CONFIG_SRC}" "${CONFIG_DIR}"
 
+# ros_node-rs: pre-fetch the Cargo workspace's crates into ${CARGO_HOME}
+# so `just test` can run cargo offline (CARGO_NET_OFFLINE). Manifests and
+# lock only, with stub sources, so editing code does not re-fetch. Runs
+# as root; what it adds to registry/ is then reopened to any uid (the
+# CARGO_HOME layout is described in rust-base).
+COPY Cargo.toml Cargo.lock /tmp/cargo-fetch/
+COPY core/Cargo.toml /tmp/cargo-fetch/core/
+COPY ros/Cargo.toml /tmp/cargo-fetch/ros/
+RUN mkdir -p /tmp/cargo-fetch/core/src /tmp/cargo-fetch/ros/src && \
+    touch /tmp/cargo-fetch/core/src/lib.rs /tmp/cargo-fetch/ros/src/lib.rs && \
+    cargo fetch --locked --manifest-path /tmp/cargo-fetch/Cargo.toml && \
+    rm -rf /tmp/cargo-fetch && \
+    chmod -R a+rwX "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
+
 USER "${USER}"
 
 # WORKDIR is a Docker directive: it interpolates build-time ARG / ENV
@@ -459,19 +529,6 @@ RUN cat "${CONFIG_DIR}"/shell/bashrc >> "${HOME}/.bashrc" && \
     "${CONFIG_DIR}"/shell/tmux/setup.sh && \
     sudo rm -rf "${CONFIG_DIR}"
 
-# ros_node-rs: pre-fetch the Cargo workspace's crates into ${CARGO_HOME}
-# so `just test` can run cargo offline (CARGO_NET_OFFLINE). Manifests and
-# lock only, with stub sources, so editing code does not re-fetch. The
-# fallback resolver keeps lock-less resolution (e.g. the colcon fixture)
-# on crates that support the image's Rust.
-ENV CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS="fallback"
-COPY --chown="${USER}":"${GROUP}" Cargo.toml Cargo.lock /tmp/cargo-fetch/
-COPY --chown="${USER}":"${GROUP}" core/Cargo.toml /tmp/cargo-fetch/core/
-COPY --chown="${USER}":"${GROUP}" ros/Cargo.toml /tmp/cargo-fetch/ros/
-RUN mkdir -p /tmp/cargo-fetch/core/src /tmp/cargo-fetch/ros/src && \
-    touch /tmp/cargo-fetch/core/src/lib.rs /tmp/cargo-fetch/ros/src/lib.rs && \
-    cargo fetch --locked --manifest-path /tmp/cargo-fetch/Cargo.toml && \
-    rm -rf /tmp/cargo-fetch
 
 # CONVENTION: bake self-built artifacts at an ABSOLUTE /opt/... path,
 # never under $HOME.
