@@ -1,0 +1,141 @@
+#!/usr/bin/env bats
+# Issue #9: interface packages pinned by tag in interfaces.repos and
+# built in the image. rust-base ships the build step as a script,
+#
+#   interfaces-build <repos file> [<workspace>]
+#
+# which checks that every entry's version is a tag on its remote, then
+# vcs-imports the entries into <workspace>/src and colcon-builds them into
+# <workspace>/install (default workspace /opt/interfaces, the tree the
+# images source).
+#
+# No network: the fixture interface package (test/fixtures/rs_fixture_msgs,
+# one .msg) is turned into a local git repo with a tag, and the repos files
+# point at it with a file:// URL. Everything is written under RS_WS.
+
+IFACE_DIR="${RS_WS:-/tmp/rs_ws}/interfaces"
+IFACE_REMOTE="${IFACE_DIR}/remote/fixture_iface"
+IFACE_TAG="v0.0.1"
+IFACE_ENTRY="fixture_iface"
+
+# A local git repo holding the fixture package: branch main, tag v0.0.1.
+iface_make_remote() {
+  if [[ -d "${IFACE_REMOTE}/.git" ]]; then
+    return 0
+  fi
+  mkdir -p "${IFACE_REMOTE}"
+  cp -a "${RS_FIXTURES}/rs_fixture_msgs/." "${IFACE_REMOTE}/"
+  local -a g=(git -C "${IFACE_REMOTE}" -c user.name=spec -c user.email=spec@example.invalid)
+  "${g[@]}" init -q -b main
+  "${g[@]}" add -A
+  "${g[@]}" commit -q -m fixture
+  "${g[@]}" tag -a "${IFACE_TAG}" -m "${IFACE_TAG}"
+}
+
+# iface_repos <file> <version>: a repos file with the one fixture entry.
+iface_repos() {
+  cat >"$1" <<EOF
+repositories:
+  ${IFACE_ENTRY}:
+    type: git
+    url: file://${IFACE_REMOTE}
+    version: $2
+EOF
+}
+
+# Build the tag-pinned repos file once per run; status + log land next to
+# the workspace for the specs below.
+iface_build_tag_once() {
+  local ws="${IFACE_DIR}/tag_ws"
+  if [[ ! -f "${ws}.status" ]]; then
+    mkdir -p "${IFACE_DIR}"
+    iface_make_remote
+    iface_repos "${IFACE_DIR}/tag.repos" "${IFACE_TAG}"
+    local rc=0
+    interfaces-build "${IFACE_DIR}/tag.repos" "${ws}" >"${ws}.log" 2>&1 || rc=$?
+    echo "${rc}" >"${ws}.status"
+  fi
+}
+
+setup() {
+  load test_helper
+  mkdir -p "${IFACE_DIR}"
+}
+
+@test "interfaces-build is on PATH in the image" {
+  run command -v interfaces-build
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "a tag-pinned entry builds into <workspace>/install" {
+  iface_build_tag_once
+  cat "${IFACE_DIR}/tag_ws.log"
+  [ "$(cat "${IFACE_DIR}/tag_ws.status")" = "0" ]
+  [ -f "${IFACE_DIR}/tag_ws/install/setup.bash" ]
+}
+
+@test "after sourcing the install tree, ros2 interface show finds the listed package's message" {
+  iface_build_tag_once
+  [ "$(cat "${IFACE_DIR}/tag_ws.status")" = "0" ] || { cat "${IFACE_DIR}/tag_ws.log"; false; }
+  run timeout --signal=INT --kill-after=5 60 bash -c \
+    'source "$1/install/setup.bash" && ros2 interface show rs_fixture_msgs/msg/Ping' \
+    bash "${IFACE_DIR}/tag_ws"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  grep -q 'seq' <<<"${output}"
+}
+
+@test "a branch as version is rejected, naming the entry and the version" {
+  iface_make_remote
+  iface_repos "${IFACE_DIR}/branch.repos" main
+  run interfaces-build "${IFACE_DIR}/branch.repos" "${IFACE_DIR}/branch_ws"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  grep -q "${IFACE_ENTRY}" <<<"${output}"
+  grep -q 'main' <<<"${output}"
+  # The check runs before anything is imported.
+  [ ! -e "${IFACE_DIR}/branch_ws/src/${IFACE_ENTRY}" ]
+}
+
+@test "a commit hash as version is rejected, naming the entry and the version" {
+  iface_make_remote
+  local sha
+  sha="$(git -C "${IFACE_REMOTE}" rev-parse HEAD)"
+  iface_repos "${IFACE_DIR}/sha.repos" "${sha}"
+  run interfaces-build "${IFACE_DIR}/sha.repos" "${IFACE_DIR}/sha_ws"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  grep -q "${IFACE_ENTRY}" <<<"${output}"
+  grep -q "${sha}" <<<"${output}"
+  [ ! -e "${IFACE_DIR}/sha_ws/src/${IFACE_ENTRY}" ]
+}
+
+@test "an empty repos file builds, and its install tree can be sourced" {
+  : >"${IFACE_DIR}/empty.repos"
+  run interfaces-build "${IFACE_DIR}/empty.repos" "${IFACE_DIR}/empty_ws"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  run bash -c 'source "$1/install/setup.bash"' bash "${IFACE_DIR}/empty_ws"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "the template's interfaces.repos (comments only) builds, and its install tree can be sourced" {
+  [ -f "${RS_SRC}/interfaces.repos" ]
+  run interfaces-build "${RS_SRC}/interfaces.repos" "${IFACE_DIR}/template_ws"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  run bash -c 'source "$1/install/setup.bash"' bash "${IFACE_DIR}/template_ws"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "the image has the interfaces install tree at /opt/interfaces/install" {
+  [ -f /opt/interfaces/install/setup.bash ]
+}
+
+@test "the test helper sources /opt/interfaces/install (on COLCON_PREFIX_PATH)" {
+  echo "COLCON_PREFIX_PATH=${COLCON_PREFIX_PATH:-<unset>}"
+  [[ ":${COLCON_PREFIX_PATH:-}:" == *":/opt/interfaces/install:"* ]]
+}

@@ -40,3 +40,48 @@ stage_chain() {
   echo "devel chain: ${output//$'\n'/ <- }"
   grep -qx 'rust-base' <<<"${output}"
 }
+
+# Issue #9: interface packages from interfaces.repos.
+
+# "<stage> <line>" for every non-comment Dockerfile line (continuations
+# joined), so a spec can ask which stage an instruction sits in.
+dockerfile_lines_by_stage() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    {
+      line = cont $0
+      if (sub(/\\[[:space:]]*$/, "", line)) { cont = line " "; next }
+      cont = ""
+      n = split(line, w, /[[:space:]]+/)
+      if (toupper(w[1]) == "FROM") {
+        i = 2; while (w[i] ~ /^--/) i++
+        if (toupper(w[i + 1]) == "AS") stage = w[i + 2]
+      }
+      if (stage != "") print stage, line
+    }' "${RS_SRC}/Dockerfile"
+}
+
+@test "rust-base installs the interfaces-build script at /usr/local/bin/interfaces-build" {
+  run dockerfile_lines_by_stage
+  grep -E '^rust-base [[:space:]]*COPY .*/usr/local/bin/interfaces-build' <<<"${output}"
+}
+
+@test "a stage in devel's FROM chain COPYs interfaces.repos and runs interfaces-build on it" {
+  local chain lines
+  chain="$(stage_chain devel)"
+  lines="$(dockerfile_lines_by_stage)"
+  echo "devel chain: ${chain//$'\n'/ <- }"
+  local s copy_ok=0 run_ok=0
+  while read -r s; do
+    grep -qE "^${s} [[:space:]]*COPY .*interfaces\.repos" <<<"${lines}" && copy_ok=1
+    grep -qE "^${s} [[:space:]]*RUN .*interfaces-build" <<<"${lines}" && run_ok=1
+  done <<<"${chain}"
+  echo "COPY interfaces.repos: ${copy_ok}, RUN interfaces-build: ${run_ok}"
+  [ "${copy_ok}" -eq 1 ]
+  [ "${run_ok}" -eq 1 ]
+}
+
+@test "rust-base does not COPY the repo's own interfaces.repos (downstream brings its own)" {
+  run dockerfile_lines_by_stage
+  ! grep -E '^rust-base [[:space:]]*COPY .*interfaces\.repos' <<<"${output}"
+}

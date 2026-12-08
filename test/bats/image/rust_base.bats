@@ -104,3 +104,9 @@ setup_file() {
   echo "${output}"
   [ "${status}" -eq 0 ]
 }
+
+@test "rust-base has interfaces-build, and the vcs + git it needs (issue #9)" {
+  run rs_in "${RUST_BASE_TAG}" -- 'command -v interfaces-build && command -v vcs && command -v git'
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+}
