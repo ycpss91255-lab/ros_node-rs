@@ -31,6 +31,32 @@ jobs:
       build_args: |
         BASE_IMAGE=ros:humble-ros-base
 
+  publish-rust-base:
+    # Publishes the shared `rust-base` stage (ROS 2 + Rust + Rust interface
+    # bindings + colcon cargo plugins) for other repos to FROM, as
+    # ghcr.io/<owner>/ros_node-rs:<ref>-rust-base (main-rust-base on main,
+    # <tag>-rust-base on a tag). Push events on main or a tag only: never a
+    # pull request or merge-queue run. Needs the build to have passed.
+    needs: call-docker-build
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    # A called workflow can only narrow the grant it is handed; the
+    # worker's publish jobs need packages: write to push to GHCR.
+    permissions:
+      contents: read
+      packages: write
+    uses: ycpss91255-lab/base/.github/workflows/publish-worker.yaml@v0.43.0-rc9
+    with:
+      image_name: ros_node-rs
+      target: rust-base
+      tag_suffix: -rust-base
+      platforms: linux/amd64,linux/arm64
+      # The worker does not read setup.toml either: same BASE_IMAGE as
+      # setup.toml [[build.args]] and the build job above.
+      build_args: |
+        BASE_IMAGE=ros:humble-ros-base
+
   call-release:
     needs: call-docker-build
     if: startsWith(github.ref, 'refs/tags/')
