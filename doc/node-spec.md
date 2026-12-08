@@ -390,15 +390,18 @@ cargo tree -p <node>_core -e normal --prefix none | grep -E '^(rclrs|rosidl|.*_m
 │   └── src/
 ├── ros/                  # ROS 外層（rclrs）
 │   ├── Cargo.toml
+│   ├── package.xml       # ROS 套件 node_ros（ament_cargo）
 │   └── src/
 ├── config/<node>.param.yaml
 ├── schema/<node>.schema.json
 ├── launch/<node>.launch.xml
 ├── doc/
-└── tests/
+└── test/
 ```
 
-**我們不同的地方**：Autoware 是單一 C++ 套件（`include/`、`src/`、`CMakeLists.txt`、`package.xml`）；我們改為 `core`、`ros` 兩個 crate 的 Cargo workspace，`config/`、`schema/`、`launch/` 放在 repo 根目錄。`package.xml` 的位置（ROS 2 build 需要）由範本 #1 決定。launch 檔用 `launch/<node>.launch.xml`，與 Autoware 相同（#2 決定 Q10）。
+`config/<node>.param.yaml` 和 base 的 `config/` 共用同一個目錄：base 的 Dockerfile 會把 `<repo>/config/` 疊加複製到映像的 `/tmp/config/`（template#254），部署時只把 `config/` 的子目錄當成 base 的 component。因此參數檔放在 `config/` 最上層，不能放進子目錄（子目錄是 base 的 component）。
+
+**我們不同的地方**：Autoware 是單一 C++ 套件（`include/`、`src/`、`CMakeLists.txt`、`package.xml`）；我們改為 `core`、`ros` 兩個 crate 的 Cargo workspace，`config/`、`schema/`、`launch/` 放在 repo 根目錄。`package.xml`（ROS 2 build 需要）放在 `ros/`，ROS 套件名稱為 `node_ros`，`ros` crate 就是這個 ROS 套件（範本 #1 決定）。launch 檔用 `launch/<node>.launch.xml`，與 Autoware 相同（#2 決定 Q10）。
 
 來源：Autoware directory-structure。
 

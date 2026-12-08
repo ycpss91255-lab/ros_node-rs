@@ -12,6 +12,7 @@ use node_ros::rclrs::*;
 use ros_env::std_msgs::msg::String as StringMsg;
 
 const NODE_NAME: &str = "ros_node";
+const PREFIX_PARAM: &str = "processing.prefix";
 
 fn main() -> ExitCode {
     match run() {
@@ -33,9 +34,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let input = node_ros::topics::input(&node, "data")?;
     let output = node_ros::topics::output(&node, "data")?;
     let prefix = node
-        .declare_parameter::<Arc<str>>("processing.prefix")
+        .declare_parameter::<Arc<str>>(PREFIX_PARAM)
         .mandatory()
-        .map_err(|e| format!("parameter 'processing.prefix': {e}"))?;
+        .map_err(|e| format!("parameter '{PREFIX_PARAM}': {e}"))?;
 
     let core = Prefixer::new(&*prefix.get());
     let publisher = node.create_publisher::<StringMsg>(output.as_str())?;
