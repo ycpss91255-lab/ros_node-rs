@@ -88,7 +88,8 @@ else
 		"$CORE" "$PKG" '<module>_core' '<module>_ros' \
 		'Cargo.toml' 'core/Cargo.toml' 'ros/Cargo.toml' 'ros/package.xml' \
 		'ros/src' 'launch/ros_node.launch.xml' "$NAMES_FILE" \
-		'test/fixtures/topic_probe'; do
+		'test/fixtures/topic_probe' \
+		'cargo update --workspace' 'cargo fmt --all'; do
 		printf '%s\n' "$body" | grep -qF -e "$s" ||
 			fail "section '## $sec' does not mention '$s'"
 	done
