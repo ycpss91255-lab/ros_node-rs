@@ -53,19 +53,26 @@ print(v)
 }
 
 # param_edit <in> <out> <dotted.name> [<yaml value>]: copy a param file with
-# one parameter set to the value, or removed when no value is given.
+# one parameter set to the value, or removed when no value is given. On
+# removal, parent maps left empty are removed too (rcl's YAML parser rejects
+# an empty map).
 param_edit() {
   python3 -c '
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-node = d["/**"]["ros__parameters"]
+root = d["/**"]["ros__parameters"]
 *path, last = sys.argv[3].split(".")
+chain = [root]
 for k in path:
-    node = node.setdefault(k, {})
+    chain.append(chain[-1].setdefault(k, {}))
 if len(sys.argv) > 4:
-    node[last] = yaml.safe_load(sys.argv[4])
+    chain[-1][last] = yaml.safe_load(sys.argv[4])
 else:
-    del node[last]
+    del chain[-1][last]
+    for parent, k in reversed(list(zip(chain, path))):
+        if parent[k]:
+            break
+        del parent[k]
 yaml.safe_dump(d, open(sys.argv[2], "w"))
 ' "$@"
 }

@@ -92,13 +92,19 @@ wait_gone() {
   return 1
 }
 
-# A param file without processing.prefix (initialisation fails).
+# A param file without processing.prefix (initialisation fails when the
+# node declares it). A parent map left empty is removed too: rcl's YAML
+# parser rejects an empty map, which would fail argument parsing before
+# the node is created.
 partial_params() {
   local out="${BATS_TEST_TMPDIR}/partial.param.yaml"
   python3 -c '
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-del d["/**"]["ros__parameters"]["processing"]["prefix"]
+params = d["/**"]["ros__parameters"]
+del params["processing"]["prefix"]
+if not params["processing"]:
+    del params["processing"]
 yaml.safe_dump(d, open(sys.argv[2], "w"))
 ' "$(repo_params)" "${out}"
   echo "${out}"
@@ -139,7 +145,7 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
 }
 
 @test "stale ready file with a live PID, failing initialisation: node deletes it, node_ready non-zero" {
-  require_ready_bin
+  require_build
   sleep 300 &
   SLEEP_PID=$!
   echo "${SLEEP_PID}" >"${READY_FILE}"
@@ -148,9 +154,12 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
   start_run --params-file "${params}"
   wait_gone "${NODE_PID}" || { dump_node_log; false; }
   dump_node_log
+  # The node got as far as declaring parameters (not an argument parse error).
+  grep -qF 'processing.prefix' "${NODE_LOG}" || { echo "log does not name processing.prefix"; false; }
+  [ ! -e "${READY_FILE}" ] || { echo "stale ready file still there: $(cat "${READY_FILE}")"; false; }
+  require_ready_bin
   ready_check /t/ros_node
   [ "${status}" -ne 0 ]
-  [ ! -e "${READY_FILE}" ] || { echo "stale ready file still there: $(cat "${READY_FILE}")"; false; }
 }
 
 @test "SIGINT: the node exits normally and deletes its ready file" {
