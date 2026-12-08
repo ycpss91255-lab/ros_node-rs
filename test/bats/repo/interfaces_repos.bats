@@ -23,10 +23,24 @@ readme_interfaces_section() {
   [ -z "${output}" ]
 }
 
-@test "the template's interfaces.repos shows vision_interfaces pinned to tag v0.1.0 in its example" {
+# The commented example of interfaces.repos, uncommented: from the
+# `# repositories:` line through the indented lines under it.
+repos_example() {
+  sed -nE 's/^[[:space:]]*#[[:space:]]?//p' "${RS_SRC}/interfaces.repos" |
+    awk '/^repositories:/ { on = 1; print; next } on && /^[[:space:]]+[^[:space:]]/ { print; next } on { exit }'
+}
+
+# example_version <entry>: that entry's version in the commented example.
+example_version() {
+  repos_example | yq ".repositories.$1.version"
+}
+
+@test "the template's interfaces.repos example pins vision_interfaces to tag v0.1.0" {
   [ -f "${RS_SRC}/interfaces.repos" ]
-  grep -qE '^[[:space:]]*#.*vision_interfaces' "${RS_SRC}/interfaces.repos"
-  grep -qE '^[[:space:]]*#[[:space:]]*version:[[:space:]]*v0\.1\.0[[:space:]]*$' "${RS_SRC}/interfaces.repos"
+  repos_example
+  run example_version vision_interfaces
+  echo "vision_interfaces version: ${output}"
+  [ "${output}" = "v0.1.0" ]
 }
 
 @test "README has an interface packages section" {
@@ -51,9 +65,21 @@ readme_interfaces_section() {
 # per line. A repo like pipeline_scheduler holds more than its msgs
 # package, so only the listed packages (and their dependencies) are built.
 
-@test "the template's interfaces.repos example also shows pipeline_scheduler" {
+@test "the template's interfaces.repos example also pins pipeline_scheduler, to tag v0.1.1" {
   [ -f "${RS_SRC}/interfaces.repos" ]
-  grep -qE '^[[:space:]]*#.*pipeline_scheduler' "${RS_SRC}/interfaces.repos"
+  repos_example
+  run example_version pipeline_scheduler
+  echo "pipeline_scheduler version: ${output}"
+  [ "${output}" = "v0.1.1" ]
+}
+
+@test "README interface packages section shows pipeline_scheduler at v0.1.1, vision_interfaces at v0.1.0" {
+  run readme_interfaces_section
+  echo "${output}"
+  grep -q 'pipeline_scheduler' <<<"${output}"
+  grep -q 'v0\.1\.1' <<<"${output}"
+  grep -q 'vision_interfaces' <<<"${output}"
+  grep -q 'v0\.1\.0' <<<"${output}"
 }
 
 @test "interfaces.packages exists at the repo root" {
