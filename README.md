@@ -87,6 +87,7 @@ start_period = "30s"
    - `test/fixtures/topic_probe` 不用改：它的 `Cargo.toml` 寫 `@PKG@`，測試建置時換成 `PKG`。
    - `Cargo.lock`：改完後在 devel 容器裡跑 `cargo update --workspace` 重新產生（`just build`、`just test`、`just lint` 都用 `--locked`，lock 裡還是舊名稱會失敗）。
    - 文件裡的指令範例（本 README、`doc/node-spec.md` 的 `ros2 run node_ros …` 等）一併更新。
+   - 最後在 devel 容器裡跑 `cargo fmt --all`：名稱變了，rustfmt 要的 `use` 排序可能跟著變（例如 `use <module>_core` 排到 `use log` 前面），不跑的話 `just lint` 會失敗。
 4. 把範例 node `ros_node` 改成你的 node 名稱 `<node>`：
    - `ros/Cargo.toml` 的 `[[bin]] name`，`ros/src/main.rs` 的 `NODE_NAME`。
    - `config/ros_node.param.yaml`、`schema/ros_node.schema.json`、`launch/ros_node.launch.xml` 改名為 `<node>.*`，並更新 launch 檔裡的 `exec`、`name` 和參數檔路徑。
