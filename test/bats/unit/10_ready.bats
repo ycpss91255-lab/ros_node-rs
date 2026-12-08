@@ -6,12 +6,16 @@
 #     initialisation (parameters, endpoints, core) is done it writes the
 #     ready file with its PID; on a normal exit it deletes it.
 #   - Ready file: <dir>/<node full name without the leading /, other /
-#     replaced by .>, e.g. /t/ros_node -> t.ros_node. <dir> is
+#     replaced by .>, e.g. /t/ros_node -> t.ros_node. Content: the PID
+#     and the process start time (field 22 of /proc/<pid>/stat), separated
+#     by a space, e.g. "1234 567890" (a reused PID must not look ready). <dir> is
 #     $ROS_NODE_READY_DIR, or /tmp/ros_node_ready when unset (a runtime
 #     convention, not a ROS parameter).
 #   - Check command: bin target node_ready of node_ros,
-#     `node_ready <node full name>`: 0 when the ready file exists and its
-#     PID is alive, non-zero otherwise; 2 and a usage text without argument.
+#     `node_ready <node full name>`: 0 when the ready file exists, its PID
+#     is alive and that process's start time matches; non-zero otherwise
+#     (including the old PID-only format); 2 and a usage text without
+#     argument.
 #
 # Every command runs under a timeout. Node helpers: node_helper.bash.
 
@@ -49,6 +53,19 @@ require_ready_bin() {
 ready_check() {
   run timeout --signal=INT --kill-after=5 10 "${READY_BIN}" "$@"
   echo "node_ready $*: exit=${status} ${output}"
+}
+
+# proc_starttime <pid>: field 22 of /proc/<pid>/stat (start time, clock
+# ticks since boot). Fields are counted after the last ')' so a comm with
+# spaces or ')' does not shift them: the text after ") " starts at field 3.
+proc_starttime() {
+  sed 's/.*) //' "/proc/$1/stat" | awk '{print $20}'
+}
+
+# start_sleep: a live process whose PID the specs write into ready files.
+start_sleep() {
+  sleep 300 &
+  SLEEP_PID=$!
 }
 
 # PID of the running ros_node process (not ros2 run / ros2 launch).
@@ -128,16 +145,17 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
   [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node_ready timed out"; false; }
 }
 
-@test "after ros2 launch: node_ready returns 0 within 30 s; the ready file holds the node's PID" {
+@test "after ros2 launch: node_ready returns 0 within 30 s; the ready file holds the node's PID and start time" {
   require_ready_bin
   start_launch
   wait_ready
-  local pid content
+  local pid start content
   pid="$(node_proc_pid)"
-  content="$(cat "${READY_FILE}")"
-  echo "ready file ${READY_FILE}: [${content}] ros_node pid: [${pid}]"
   [ -n "${pid}" ]
-  [ "$(tr -d '[:space:]' <<<"${content}")" = "${pid}" ]
+  start="$(proc_starttime "${pid}")"
+  content="$(cat "${READY_FILE}")"
+  echo "ready file ${READY_FILE}: [${content}] ros_node: pid [${pid}] starttime [${start}]"
+  [ "$(xargs <<<"${content}")" = "${pid} ${start}" ]
   # Also through ros2 run, as the healthcheck docs show it.
   run timeout --signal=INT --kill-after=5 20 ros2 run node_ros node_ready /t/ros_node
   echo "ros2 run node_ros node_ready /t/ros_node: exit=${status} ${output}"
@@ -146,9 +164,9 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
 
 @test "stale ready file with a live PID, failing initialisation: node deletes it, node_ready non-zero" {
   require_build
-  sleep 300 &
-  SLEEP_PID=$!
-  echo "${SLEEP_PID}" >"${READY_FILE}"
+  start_sleep
+  # A ready file that would pass the check: live PID, its real start time.
+  echo "${SLEEP_PID} $(proc_starttime "${SLEEP_PID}")" >"${READY_FILE}"
   local params
   params="$(partial_params)"
   start_run --params-file "${params}"
@@ -160,6 +178,36 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
   require_ready_bin
   ready_check /t/ros_node
   [ "${status}" -ne 0 ]
+}
+
+@test "ready file: live PID with a wrong start time -> node_ready non-zero (PID reused)" {
+  require_ready_bin
+  start_sleep
+  local start
+  start="$(proc_starttime "${SLEEP_PID}")"
+  echo "${SLEEP_PID} $((start + 1))" >"${READY_FILE}"
+  echo "ready file: [$(cat "${READY_FILE}")] (real start time ${start})"
+  ready_check /t/ros_node
+  [ "${status}" -ne 0 ]
+  [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node_ready timed out"; false; }
+}
+
+@test "ready file: the same live PID with its right start time -> node_ready 0" {
+  require_ready_bin
+  start_sleep
+  echo "${SLEEP_PID} $(proc_starttime "${SLEEP_PID}")" >"${READY_FILE}"
+  echo "ready file: [$(cat "${READY_FILE}")]"
+  ready_check /t/ros_node
+  [ "${status}" -eq 0 ]
+}
+
+@test "ready file: old PID-only format (live PID) -> node_ready non-zero" {
+  require_ready_bin
+  start_sleep
+  echo "${SLEEP_PID}" >"${READY_FILE}"
+  ready_check /t/ros_node
+  [ "${status}" -ne 0 ]
+  [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node_ready timed out"; false; }
 }
 
 @test "SIGINT: the node exits normally and deletes its ready file" {
