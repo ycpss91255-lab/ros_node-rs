@@ -5,13 +5,18 @@
 #   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 #     -v "$PWD:/src/ros_node-rs:ro" -e RS_SRC=/src/ros_node-rs \
 #     test-tools:<base-version> bats /src/ros_node-rs/test/bats/image
-#
-# Images are tagged under RS_SPEC_REPO (local only, never pushed).
 
 RS_SRC="${RS_SRC:-$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)}"
-RS_SPEC_REPO="${RS_SPEC_REPO:-ros_node-rs-spec}"
 RS_TEST_TOOLS_IMAGE="${RS_TEST_TOOLS_IMAGE:-test-tools:$(cat "${RS_SRC}/.base/.version")}"
-export RS_SRC RS_SPEC_REPO RS_TEST_TOOLS_IMAGE
+export RS_SRC RS_TEST_TOOLS_IMAGE
+
+rs_spec_tag() {
+  if [[ -z "${IMAGE_NAME:-}" ]]; then
+    echo "rs_spec_tag: IMAGE_NAME is not set; run the image suite through script/local/test.sh, which reads it from .env.generated" >&2
+    return 1
+  fi
+  printf '%s/%s:spec-%s\n' "${DOCKER_HUB_USER:-local}" "${IMAGE_NAME}" "$1"
+}
 
 # `--build-arg KEY=VALUE` for every [[build.args]] entry in setup.toml
 # (BASE_IMAGE, apt mirrors, TZ), one word per line.
