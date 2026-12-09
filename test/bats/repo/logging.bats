@@ -12,14 +12,14 @@ core_deps() {
   yq -p toml -oy '.dependencies // {} | keys | .[]' "${RS_SRC}/core/Cargo.toml"
 }
 
-@test "node_core depends on the log crate" {
+@test "the core crate depends on the log crate" {
   local deps
   deps="$(core_deps)"
   echo "core dependencies: [${deps}]"
   grep -qx log <<<"${deps}"
 }
 
-@test "node_core does not depend on rclrs" {
+@test "the core crate does not depend on rclrs" {
   local deps
   deps="$(core_deps)"
   echo "core dependencies: [${deps}]"

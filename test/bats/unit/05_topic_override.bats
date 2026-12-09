@@ -5,7 +5,8 @@
 #   parameter keeps its default ~/input/<port> (-p wins over -r).
 #
 # Fixture: test/fixtures/topic_probe, a standalone Cargo package depending
-# on node_ros (ros/). It declares the mandatory parameters
+# on the ROS package ($PKG, ros/) through the dependency alias `node`
+# (Cargo.toml says @PKG@; the build replaces it with $PKG). It declares the mandatory parameters
 # topics.input.data / topics.output.data (no default in code), subscribes to
 # the input and publishes the output (std_msgs/String). It carries a
 # COLCON_IGNORE so the colcon fixture build (03_custom_msg) skips it.
@@ -47,12 +48,14 @@ teardown() {
 }
 
 # Build the fixture once per container run (writable staged copy; the
-# path dependency ../../../ros resolves inside the staged repo).
+# path dependency ../../../ros resolves inside the staged repo). Its
+# Cargo.toml names the ROS package @PKG@: filled in with $PKG here.
 rs_probe_build_once() {
   local status_file="${RS_WS}/topic_probe.status"
   if [[ ! -f "${status_file}" ]]; then
     local src rc=0
     src="$(rs_stage_src)/test/fixtures/topic_probe"
+    sed -i "s/@PKG@/${PKG}/g" "${src}/Cargo.toml"
     CARGO_TARGET_DIR="${RS_WS}/topic_probe_target" \
       cargo build --manifest-path "${src}/Cargo.toml" \
       >"${RS_WS}/topic_probe.build.log" 2>&1 || rc=$?
@@ -123,7 +126,7 @@ expect_topics() {
   [ "${PUBS}" = "$2" ] || { echo "expected output topic $2"; return 1; }
 }
 
-@test "topic_probe fixture builds against node_ros" {
+@test "topic_probe fixture builds against the ROS package" {
   require_probe
 }
 

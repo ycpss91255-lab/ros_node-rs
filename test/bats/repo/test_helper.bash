@@ -5,6 +5,11 @@
 RS_SRC="${RS_SRC:-$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)}"
 export RS_SRC
 
+# Package names (PKG: ROS package, CORE: core crate), kept in one file.
+# shellcheck source=SCRIPTDIR/../../package_names.sh
+source "${RS_SRC}/test/package_names.sh"
+export PKG CORE
+
 # Top-level (non-module) recipe names of the repo justfile, one per line.
 rs_just_recipes() {
   just --justfile "${RS_SRC}/justfile" --working-directory "${RS_SRC}" --summary |

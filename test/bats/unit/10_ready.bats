@@ -2,7 +2,7 @@
 # Issue #1, second slice, step 4: readiness and health check (Q6 decision
 # on ros_node-rs#1; doc/node-spec.md, "就緒與健康檢查").
 #
-#   - node_ros::ready: at start the node deletes its old ready file; once
+#   - $PKG::ready: at start the node deletes its old ready file; once
 #     initialisation (parameters, endpoints, core) is done it writes the
 #     ready file with its PID; on a normal exit it deletes it.
 #   - Ready file: <dir>/<node full name without the leading /, other /
@@ -11,7 +11,7 @@
 #     by a space, e.g. "1234 567890" (a reused PID must not look ready). <dir> is
 #     $ROS_NODE_READY_DIR, or /tmp/ros_node_ready when unset (a runtime
 #     convention, not a ROS parameter).
-#   - Check command: bin target node_ready of node_ros,
+#   - Check command: bin target node_ready of $PKG,
 #     `node_ready <node full name>`: 0 when the ready file exists, its PID
 #     is alive and that process's start time matches; non-zero otherwise
 #     (including the old PID-only format); 2 and a usage text without
@@ -31,7 +31,7 @@ setup() {
   load test_helper
   load node_helper
   node_setup 210
-  READY_BIN="${NODE_WS}/install/node_ros/lib/node_ros/node_ready"
+  READY_BIN="${NODE_WS}/install/${PKG}/lib/${PKG}/node_ready"
   export ROS_NODE_READY_DIR="${BATS_TEST_TMPDIR}/ready"
   mkdir -p "${ROS_NODE_READY_DIR}"
   READY_FILE="${ROS_NODE_READY_DIR}/${READY_NAME}"
@@ -70,7 +70,7 @@ start_sleep() {
 
 # PID of the running ros_node process (not ros2 run / ros2 launch).
 node_proc_pid() {
-  pgrep -f -- '/lib/node_ros/ros_node( |$)' | head -n 1
+  pgrep -f -- "/lib/${PKG}/ros_node( |\$)" | head -n 1
 }
 
 # wait_ready: poll node_ready /t/ros_node until it returns 0 (~30 s).
@@ -127,7 +127,7 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
   echo "${out}"
 }
 
-@test "node_ready is the bin target node_ready, installed in lib/node_ros" {
+@test "node_ready is the bin target node_ready, installed in the ROS package's lib/" {
   require_ready_bin
 }
 
@@ -157,8 +157,8 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
   echo "ready file ${READY_FILE}: [${content}] ros_node: pid [${pid}] starttime [${start}]"
   [ "$(xargs <<<"${content}")" = "${pid} ${start}" ]
   # Also through ros2 run, as the healthcheck docs show it.
-  run timeout --signal=INT --kill-after=5 20 ros2 run node_ros node_ready /t/ros_node
-  echo "ros2 run node_ros node_ready /t/ros_node: exit=${status} ${output}"
+  run timeout --signal=INT --kill-after=5 20 ros2 run "${PKG}" node_ready /t/ros_node
+  echo "ros2 run ${PKG} node_ready /t/ros_node: exit=${status} ${output}"
   [ "${status}" -eq 0 ]
 }
 

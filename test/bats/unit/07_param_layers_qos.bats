@@ -16,7 +16,7 @@
 # and the mandatory-parameter tests only.
 #
 # Install: only the top-level config/*.param.yaml files go to
-# share/node_ros/config/; node_helper.bash plants a base component dir
+# share/$PKG/config/; node_helper.bash plants a base component dir
 # (config/shell/) and a stray top-level file in the build copy.
 
 DEPLOY_ARG=deploy_param_file
@@ -298,7 +298,7 @@ YAML
     for key in "${QOS_KEYS[@]}"; do
       f="${BATS_TEST_TMPDIR}/no_${dir}_${key}.param.yaml"
       param_edit "${params}" "${f}" "qos.${dir}.data.${key}"
-      run timeout --signal=INT --kill-after=5 30 ros2 run node_ros ros_node \
+      run timeout --signal=INT --kill-after=5 30 ros2 run "${PKG}" ros_node \
         --ros-args -r __ns:=/t --params-file "${f}"
       echo "without qos.${dir}.data.${key}: exit=${status}"
       echo "${output}"
@@ -311,7 +311,7 @@ YAML
 
 @test "an invalid QoS value at start: node fails naming the parameter" {
   require_build
-  run timeout --signal=INT --kill-after=5 30 ros2 run node_ros ros_node --ros-args -r __ns:=/t \
+  run timeout --signal=INT --kill-after=5 30 ros2 run "${PKG}" ros_node --ros-args -r __ns:=/t \
     --params-file "$(repo_params)" -p qos.output.data.reliability:=bogus
   echo "exit=${status}"
   echo "${output}"
@@ -322,7 +322,7 @@ YAML
 
 # --- install: only top-level config/*.param.yaml -------------------------------
 
-@test "share/node_ros/config holds exactly the top-level config/*.param.yaml files" {
+@test "the ROS package's share/config holds exactly the top-level config/*.param.yaml files" {
   require_build
   local share want got
   share="$(share_dir)"
