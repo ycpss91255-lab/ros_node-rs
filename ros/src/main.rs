@@ -1,5 +1,5 @@
-//! Example node `ros_node`: subscribes `~/input/data`, publishes
-//! `~/output/data` (std_msgs/String). Each output is the input after the
+//! Example node `ros_node`: subscribes `~/input/in`, publishes
+//! `~/output/out` (std_msgs/String). Each output is the input after the
 //! core's processing (node_core::Prefixer). Topic names, each port's QoS
 //! and the prefix are mandatory parameters: their values come from
 //! config/ros_node.param.yaml (or a later layer), never from code.
@@ -38,10 +38,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Every handle stays alive until spin returns: rclrs undeclares a
     // parameter when its handle is dropped.
-    let input = node_ros::topics::input(&node, "data")?;
-    let output = node_ros::topics::output(&node, "data")?;
-    let input_qos = node_ros::qos::input(&node, "data")?;
-    let output_qos = node_ros::qos::output(&node, "data")?;
+    let input = node_ros::topics::input(&node, "in")?;
+    let output = node_ros::topics::output(&node, "out")?;
+    let input_qos = node_ros::qos::input(&node, "in")?;
+    let output_qos = node_ros::qos::output(&node, "out")?;
     let prefix = node
         .declare_parameter::<Arc<str>>(PREFIX_PARAM)
         .mandatory()
@@ -61,7 +61,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 // A failed message must not stop the node; repeats are throttled.
                 log_error!(
                     logger.throttle(Duration::from_secs(1)),
-                    "output/data: publish failed: {e}"
+                    "output/out: publish failed: {e}"
                 );
             }
         },
