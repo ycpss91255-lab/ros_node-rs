@@ -38,7 +38,9 @@ ws="${3:-/opt/interfaces}"
 [[ -f "${repos_file}" ]] || die "repos file not found: ${repos_file}"
 [[ -f "${packages_file}" ]] || die "packages file not found: ${packages_file}"
 
-# "<name>\t<type>\t<url>\t<version>" per entry of the repos file.
+# "<name>\x1f<type>\x1f<url>\x1f<version>" per entry of the repos file.
+# \x1f, not a tab: read collapses runs of whitespace IFS characters, so
+# an empty field would shift the ones after it.
 entries="$(
   python3 - "${repos_file}" <<'EOF'
 import sys
@@ -58,7 +60,7 @@ for name, spec in repos.items():
     if not isinstance(spec, dict):
         sys.exit(f"{path}: entry {name}: must be a mapping")
     fields = [str(spec.get(k) or "") for k in ("type", "url", "version")]
-    print("\t".join([str(name)] + fields))
+    print("\x1f".join([str(name)] + fields))
 EOF
 )" || die "cannot read ${repos_file}"
 
@@ -66,16 +68,19 @@ EOF
 mapfile -t packages < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "${packages_file}" | grep -v '^$' || true)
 
 # Every version must be a tag on the entry's remote.
-while IFS=$'\t' read -r name type url version; do
+while IFS=$'\x1f' read -r name type url version; do
   [[ -n "${name}" ]] || continue
   [[ "${type}" == git ]] || die "entry ${name}: type must be git, got '${type}'"
   [[ -n "${url}" ]] || die "entry ${name}: no url"
   [[ -n "${version}" ]] || die "entry ${name}: no version (pin it to a tag)"
   # From /: the caller's cwd may be a checkout git cannot open (a
   # worktree's .git pointing outside a container), which ls-remote reads.
-  tags="$(cd / && git ls-remote --tags "${url}" "refs/tags/${version}")" ||
+  # ls-remote's patterns are globs ("v1.*" would match tag v1.0), so the
+  # listed refs are compared exactly instead. --refs drops the peeled ^{}
+  # lines of annotated tags.
+  tags="$(cd / && git ls-remote --tags --refs "${url}")" ||
     die "entry ${name}: cannot list the tags of ${url}"
-  [[ -n "${tags}" ]] ||
+  cut -f2 <<<"${tags}" | grep -xF -- "refs/tags/${version}" >/dev/null ||
     die "entry ${name}: version ${version} is not a tag of ${url} (a branch or commit is not a pin; use a tag)"
 done <<<"${entries}"
 

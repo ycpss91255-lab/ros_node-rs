@@ -103,7 +103,15 @@ start_period = "30s"
 
 CI 在 main 上發布 `ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base`（linux/amd64＋linux/arm64）；打 tag 時發布 `ghcr.io/ycpss91255-lab/ros_node-rs:<tag>-rust-base`，沒有 `latest`。
 
-內容：ROS 2 Humble（ros:humble-ros-base）、Rust 1.85（含 rustfmt、clippy）、rosidl_generator_rs、colcon-cargo、colcon-ros-cargo、cargo-ament-build。
+內容：ROS 2 Humble（ros:humble-ros-base）、Rust 1.85（含 rustfmt、clippy）、rosidl_generator_rs、colcon-cargo、colcon-ros-cargo、cargo-ament-build，以及建置介面套件的 `interfaces-build`（見「介面套件」）。
+
+- 自己的 Dockerfile `FROM` 它時，把 build context 裡的 `interfaces.repos`、`interfaces.packages` 複製進去再執行 `interfaces-build`，之後 source `/opt/interfaces/install/setup.bash`：
+  ```dockerfile
+  COPY interfaces.repos interfaces.packages /opt/interfaces/
+  RUN interfaces-build /opt/interfaces/interfaces.repos \
+          /opt/interfaces/interfaces.packages /opt/interfaces && \
+      rm -rf /opt/interfaces/build /opt/interfaces/log
+  ```
 
 - 沒有 user 層，以 root 執行；`ENTRYPOINT []`，不會自動載入 ROS 環境，要自己 `source /opt/ros/humble/setup.bash`：
   ```sh
