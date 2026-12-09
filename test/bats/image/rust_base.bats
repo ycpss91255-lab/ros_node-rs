@@ -110,3 +110,11 @@ setup_file() {
   echo "${output}"
   [ "${status}" -eq 0 ]
 }
+
+@test "a Dockerfile FROM rust-base can run interfaces-build on its own empty files (issue #9)" {
+  run rs_in "${RUST_BASE_TAG}" -- ': >/tmp/i.repos && : >/tmp/i.packages &&
+    interfaces-build /tmp/i.repos /tmp/i.packages /tmp/iws &&
+    source /tmp/iws/install/setup.bash'
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+}

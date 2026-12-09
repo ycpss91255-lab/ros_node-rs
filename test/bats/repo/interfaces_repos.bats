@@ -104,3 +104,15 @@ example_version() {
   echo "${output}"
   grep -q 'interfaces.packages' <<<"${output}"
 }
+
+# Body of the README section "## 共用映像", up to the next "## " heading.
+readme_shared_image_section() {
+  awk '/^## /{ on = ($0 == "## 共用映像") ; next } on' "${RS_SRC}/README.md"
+}
+
+@test "README shared image section shows a Dockerfile FROM rust-base running interfaces-build" {
+  run readme_shared_image_section
+  echo "${output}"
+  grep -q 'COPY interfaces.repos interfaces.packages' <<<"${output}"
+  grep -q 'RUN interfaces-build' <<<"${output}"
+}

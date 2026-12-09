@@ -26,9 +26,12 @@ IFACE_REMOTE="${IFACE_DIR}/remote/fixture_iface"
 IFACE_TAG="v0.0.1"
 IFACE_ENTRY="fixture_iface"
 IFACE_BROKEN="rs_fixture_broken"
+IFACE_LIGHT_TAG="v0.0.1-light"
+IFACE_POST_TAG_MARKER="POST_TAG_MARKER"
 
-# A local git repo holding rs_fixture_msgs and rs_fixture_broken: branch
-# main, tag v0.0.1.
+# A local git repo holding rs_fixture_msgs and rs_fixture_broken: tag
+# v0.0.1 (annotated) and v0.0.1-light (lightweight) on one commit, branch
+# main one commit later.
 iface_make_remote() {
   if [[ -d "${IFACE_REMOTE}/.git" ]]; then
     return 0
@@ -61,6 +64,12 @@ EOF
   "${g[@]}" add -A
   "${g[@]}" commit -q -m fixture
   "${g[@]}" tag -a "${IFACE_TAG}" -m "${IFACE_TAG}"
+  # A lightweight tag on the same commit, then a commit on main that no tag
+  # points at: a build of the tag must not contain its marker file.
+  "${g[@]}" tag "${IFACE_LIGHT_TAG}"
+  : >"${IFACE_REMOTE}/${IFACE_POST_TAG_MARKER}"
+  "${g[@]}" add -A
+  "${g[@]}" commit -q -m "after the tag"
 }
 
 # iface_repos <file> <version>: a repos file with the one fixture entry.
@@ -226,4 +235,57 @@ setup() {
 @test "the test helper sources /opt/interfaces/install (on COLCON_PREFIX_PATH)" {
   echo "COLCON_PREFIX_PATH=${COLCON_PREFIX_PATH:-<unset>}"
   [[ ":${COLCON_PREFIX_PATH:-}:" == *":/opt/interfaces/install:"* ]]
+}
+
+@test "the build checks out the pinned tag, not the later commit on main" {
+  iface_build_tag_once
+  [ "$(cat "${IFACE_DIR}/tag_ws.status")" = "0" ] || { cat "${IFACE_DIR}/tag_ws.log"; false; }
+  local src="${IFACE_DIR}/tag_ws/src/${IFACE_ENTRY}"
+  [ -d "${src}" ]
+  ls -a "${src}"
+  [ ! -e "${src}/${IFACE_POST_TAG_MARKER}" ]
+}
+
+@test "a lightweight tag passes the tag check" {
+  iface_make_remote
+  iface_repos "${IFACE_DIR}/light.repos" "${IFACE_LIGHT_TAG}"
+  : >"${IFACE_DIR}/light.packages"
+  # The tag check runs first; once it passes, the empty packages file is
+  # what stops the run (cheaper than a second colcon build).
+  run interfaces-build "${IFACE_DIR}/light.repos" "${IFACE_DIR}/light.packages" "${IFACE_DIR}/light_ws"
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  ! grep -q 'is not a tag' <<<"${output}"
+  grep -q 'light.packages lists no packages' <<<"${output}"
+}
+
+@test "a version that is a glob matching a tag is rejected as not a tag" {
+  iface_make_remote
+  iface_repos "${IFACE_DIR}/glob.repos" 'v0.0.*'
+  iface_packages "${IFACE_DIR}/msgs.packages" rs_fixture_msgs
+  run interfaces-build "${IFACE_DIR}/glob.repos" "${IFACE_DIR}/msgs.packages" "${IFACE_DIR}/glob_ws"
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  grep -qF "entry ${IFACE_ENTRY}: version v0.0.* is not a tag" <<<"${output}"
+  [ ! -e "${IFACE_DIR}/glob_ws/src/${IFACE_ENTRY}" ]
+}
+
+@test "an entry with no url is rejected as such, naming the entry" {
+  printf 'repositories:\n  %s:\n    type: git\n    version: %s\n' \
+    "${IFACE_ENTRY}" "${IFACE_TAG}" >"${IFACE_DIR}/nourl.repos"
+  iface_packages "${IFACE_DIR}/msgs.packages" rs_fixture_msgs
+  run interfaces-build "${IFACE_DIR}/nourl.repos" "${IFACE_DIR}/msgs.packages" "${IFACE_DIR}/nourl_ws"
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  grep -qF "entry ${IFACE_ENTRY}: no url" <<<"${output}"
+}
+
+@test "an entry with no type is rejected as such, naming the entry" {
+  printf 'repositories:\n  %s:\n    url: file://%s\n    version: %s\n' \
+    "${IFACE_ENTRY}" "${IFACE_REMOTE}" "${IFACE_TAG}" >"${IFACE_DIR}/notype.repos"
+  iface_packages "${IFACE_DIR}/msgs.packages" rs_fixture_msgs
+  run interfaces-build "${IFACE_DIR}/notype.repos" "${IFACE_DIR}/msgs.packages" "${IFACE_DIR}/notype_ws"
+  echo "${output}"
+  [ "${status}" -eq 1 ]
+  grep -qF "entry ${IFACE_ENTRY}: type must be git, got ''" <<<"${output}"
 }
