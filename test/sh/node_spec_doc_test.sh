@@ -218,6 +218,18 @@ if has_heading "$RDY"; then
 	fi
 fi
 
+TNM='topic 命名'
+if has_heading "$TNM"; then
+	tnm_body=$(section "$TNM" | cut -d: -f2-)
+	printf '%s\n' "$tnm_body" | grep -F 'port' | grep -F '唯一' |
+		grep -E '輸入|input' | grep -qE '輸出|output' ||
+		fail "section '## $TNM' has no line saying port names are unique across inputs and outputs (needs 'port', '唯一', '輸入'/'input', '輸出'/'output' on one line)"
+	printf '%s\n' "$tnm_body" | grep -F '唯一' | grep -qF '方向' ||
+		fail "section '## $TNM': the uniqueness rule does not give its reason (the wiring entries have no direction: needs '方向' on the line with '唯一')"
+else
+	fail "cannot check port name uniqueness: missing heading '## $TNM'"
+fi
+
 # --- result -----------------------------------------------------------------
 if [ "$failures" -ne 0 ]; then
 	echo "FAILED: $failures check(s) failed"
