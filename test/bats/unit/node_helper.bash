@@ -11,8 +11,8 @@
 # timeout; node_teardown stops the node (and the launch process).
 
 NODE=/t/ros_node
-IN_TOPIC=/t/ros_node/input/data
-OUT_TOPIC=/t/ros_node/output/data
+IN_TOPIC=/t/ros_node/input/in
+OUT_TOPIC=/t/ros_node/output/out
 NODE_WS="${RS_WS}/node_ws"
 NODE_SRC="${RS_WS}/node_src"
 
