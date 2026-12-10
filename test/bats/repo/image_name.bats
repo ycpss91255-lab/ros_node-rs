@@ -76,8 +76,8 @@ check_in() {
   GITHUB_REPOSITORY=example-org/demo_node-rs check_in "${WORK}"
   [ "${status}" -eq 1 ]
   grep -F 'archive_name_prefix' <<<"${output}"
-  ! grep -F 'image_name' <<<"${output}"
-  ! grep -F 'string:' <<<"${output}"
+  [[ "${output}" != *image_name* ]]
+  [[ "${output}" != *string:* ]]
 }
 
 @test "one stale image_name among several jobs fails" {
