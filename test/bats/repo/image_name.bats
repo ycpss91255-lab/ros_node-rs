@@ -82,8 +82,10 @@ check_in() {
 
 @test "one stale image_name among several jobs fails" {
   stage match
-  sed -i '0,/image_name: .*/s//image_name: template_node-rs/' \
+  sed -i '1,/image_name: /s/image_name: .*/image_name: template_node-rs/' \
     "${WORK}/.github/workflows/main.yaml"
+  [ "$(grep -c 'image_name: template_node-rs' "${WORK}/.github/workflows/main.yaml")" -eq 1 ]
+  [ "$(grep -c 'image_name: demo_node-rs' "${WORK}/.github/workflows/main.yaml")" -ge 1 ]
   GITHUB_REPOSITORY=example-org/demo_node-rs check_in "${WORK}"
   [ "${status}" -eq 1 ]
   grep -F 'image_name' <<<"${output}"
