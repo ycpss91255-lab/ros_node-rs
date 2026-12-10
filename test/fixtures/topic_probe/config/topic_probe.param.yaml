@@ -3,6 +3,6 @@
   ros__parameters:
     topics:
       input:
-        data: ~/input/data
+        in: ~/input/in
       output:
-        data: ~/output/data
+        out: ~/output/out

@@ -54,7 +54,7 @@ ros2 run node_ros ros_node --ros-args \
   -p processing.prefix:=X
 ```
 
-- 範例 node 訂閱 `~/input/data`、發布 `~/output/data`（std_msgs/String），輸出是 `processing.prefix` 加上輸入。
+- 範例 node 訂閱 `~/input/in`、發布 `~/output/out`（std_msgs/String），輸出是 `processing.prefix` 加上輸入。
 - 參數分層：repo 參數檔 < 部署參數檔（launch 參數 `deploy_param_file`）< `-p`。所有參數都必須有值，程式內沒有預設值，缺少或不合法時 node 以非 0 結束並寫出參數名稱。
 - topic 名稱由 `topics.input.<port>`、`topics.output.<port>` 決定，QoS 由 `qos.<input|output>.<port>.{reliability,durability,history,depth}` 決定，預設值都在 `config/ros_node.param.yaml`。
 - 就緒檢查：`node_ready <node 完整名稱>` 在 node 初始化完成後回傳 0（例：`ros2 run node_ros node_ready /ros_node`）。規則見 [doc/node-spec.md「就緒與健康檢查」](doc/node-spec.md#就緒與健康檢查)。

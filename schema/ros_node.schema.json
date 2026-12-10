@@ -27,14 +27,14 @@
           "properties": {
             "input": {
               "type": "object",
-              "properties": { "data": { "$ref": "#/definitions/topic" } },
-              "required": ["data"],
+              "properties": { "in": { "$ref": "#/definitions/topic" } },
+              "required": ["in"],
               "additionalProperties": false
             },
             "output": {
               "type": "object",
-              "properties": { "data": { "$ref": "#/definitions/topic" } },
-              "required": ["data"],
+              "properties": { "out": { "$ref": "#/definitions/topic" } },
+              "required": ["out"],
               "additionalProperties": false
             }
           },
@@ -46,14 +46,14 @@
           "properties": {
             "input": {
               "type": "object",
-              "properties": { "data": { "$ref": "#/definitions/qos" } },
-              "required": ["data"],
+              "properties": { "in": { "$ref": "#/definitions/qos" } },
+              "required": ["in"],
               "additionalProperties": false
             },
             "output": {
               "type": "object",
-              "properties": { "data": { "$ref": "#/definitions/qos" } },
-              "required": ["data"],
+              "properties": { "out": { "$ref": "#/definitions/qos" } },
+              "required": ["out"],
               "additionalProperties": false
             }
           },
@@ -65,7 +65,7 @@
           "properties": {
             "prefix": {
               "type": "string",
-              "description": "Put in front of every message from input/data before it is published on output/data."
+              "description": "Put in front of every message from input/in before it is published on output/out."
             }
           },
           "required": ["prefix"],

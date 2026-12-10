@@ -3,19 +3,19 @@
   ros__parameters:
     topics:
       input:
-        data: ~/input/data
+        in: ~/input/in
       output:
-        data: ~/output/data
+        out: ~/output/out
     # Between processing stages: reliable, volatile, keep last.
     qos:
       input:
-        data:
+        in:
           reliability: reliable
           durability: volatile
           history: keep_last
           depth: 10
       output:
-        data:
+        out:
           reliability: reliable
           durability: volatile
           history: keep_last

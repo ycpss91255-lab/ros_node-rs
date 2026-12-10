@@ -7,7 +7,7 @@
 # Fixture: test/fixtures/topic_probe, a standalone Cargo package depending
 # on the ROS package ($PKG, ros/) through the dependency alias `node`
 # (Cargo.toml says @PKG@; the build replaces it with $PKG). It declares the mandatory parameters
-# topics.input.data / topics.output.data (no default in code), subscribes to
+# topics.input.in / topics.output.out (no default in code), subscribes to
 # the input and publishes the output (std_msgs/String). It carries a
 # COLCON_IGNORE so the colcon fixture build (03_custom_msg) skips it.
 #
@@ -130,9 +130,9 @@ expect_topics() {
   require_probe
 }
 
-@test "repo param file only -> ~/input/data, ~/output/data under /t" {
+@test "repo param file only -> ~/input/in, ~/output/out under /t" {
   start_probe --params-file "${REPO_PARAMS}"
-  expect_topics /t/topic_probe/input/data /t/topic_probe/output/data
+  expect_topics /t/topic_probe/input/in /t/topic_probe/output/out
 }
 
 @test "deployment param file overrides the repo param file" {
@@ -140,25 +140,25 @@ expect_topics() {
   expect_topics /deploy/in /deploy/out
 }
 
-@test "-p topics.input.data:=/a overrides the param file" {
-  start_probe --params-file "${REPO_PARAMS}" -p topics.input.data:=/a
-  expect_topics /a /t/topic_probe/output/data
+@test "-p topics.input.in:=/a overrides the param file" {
+  start_probe --params-file "${REPO_PARAMS}" -p topics.input.in:=/a
+  expect_topics /a /t/topic_probe/output/out
 }
 
-@test "-r ~/input/data:=/b applies while the param keeps its default" {
-  start_probe --params-file "${REPO_PARAMS}" -r '~/input/data:=/b'
-  expect_topics /b /t/topic_probe/output/data
+@test "-r ~/input/in:=/b applies while the param keeps its default" {
+  start_probe --params-file "${REPO_PARAMS}" -r '~/input/in:=/b'
+  expect_topics /b /t/topic_probe/output/out
 }
 
 @test "-p and -r together: -p wins" {
   start_probe --params-file "${REPO_PARAMS}" \
-    -p topics.input.data:=/a -r '~/input/data:=/b'
-  expect_topics /a /t/topic_probe/output/data
+    -p topics.input.in:=/a -r '~/input/in:=/b'
+  expect_topics /a /t/topic_probe/output/out
 }
 
 @test "deployment param file + -r: remap does not match a non-default name" {
   start_probe --params-file "${REPO_PARAMS}" --params-file "${DEPLOY_PARAMS}" \
-    -r '~/input/data:=/b'
+    -r '~/input/in:=/b'
   expect_topics /deploy/in /deploy/out
 }
 
@@ -169,7 +169,7 @@ expect_topics() {
   echo "${output}"
   [ "${status}" -ne 0 ]
   [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] || { echo "node did not exit by itself (timeout: exit ${status})"; false; }
-  grep -qF 'topics.input.data' <<<"${output}"
+  grep -qF 'topics.input.in' <<<"${output}"
 }
 
 @test "param_no_default lint: topic_probe fixture and ros/ are clean" {
