@@ -72,6 +72,55 @@ EOF
   "${g[@]}" commit -q -m "after the tag"
 }
 
+IFACE_CARGO_REMOTE="${IFACE_DIR}/remote/fixture_cargo_iface"
+IFACE_CARGO_ENTRY="fixture_cargo_iface"
+IFACE_CARGO_MEMBER="rs_fixture_cargo_core"
+
+iface_make_cargo_remote() {
+  if [[ -d "${IFACE_CARGO_REMOTE}/.git" ]]; then
+    return 0
+  fi
+  mkdir -p "${IFACE_CARGO_REMOTE}/rs_fixture_msgs" "${IFACE_CARGO_REMOTE}/core/src"
+  cp -a "${RS_FIXTURES}/rs_fixture_msgs/." "${IFACE_CARGO_REMOTE}/rs_fixture_msgs/"
+  cat >"${IFACE_CARGO_REMOTE}/Cargo.toml" <<EOF
+[workspace]
+resolver = "2"
+members = ["core"]
+EOF
+  cat >"${IFACE_CARGO_REMOTE}/core/Cargo.toml" <<EOF
+[package]
+name = "${IFACE_CARGO_MEMBER}"
+version = "0.0.0"
+edition = "2021"
+EOF
+  : >"${IFACE_CARGO_REMOTE}/core/src/lib.rs"
+  local -a g=(git -C "${IFACE_CARGO_REMOTE}" -c user.name=spec -c user.email=spec@example.invalid)
+  "${g[@]}" init -q -b main
+  "${g[@]}" add -A
+  "${g[@]}" commit -q -m fixture
+  "${g[@]}" tag -a "${IFACE_TAG}" -m "${IFACE_TAG}"
+}
+
+iface_build_cargo_once() {
+  local ws="${IFACE_DIR}/cargo_ws"
+  if [[ ! -f "${ws}.status" ]]; then
+    mkdir -p "${IFACE_DIR}"
+    iface_make_cargo_remote
+    cat >"${IFACE_DIR}/cargo.repos" <<EOF
+repositories:
+  ${IFACE_CARGO_ENTRY}:
+    type: git
+    url: file://${IFACE_CARGO_REMOTE}
+    version: ${IFACE_TAG}
+EOF
+    iface_packages "${IFACE_DIR}/cargo_msgs.packages" rs_fixture_msgs
+    local rc=0
+    interfaces-build "${IFACE_DIR}/cargo.repos" "${IFACE_DIR}/cargo_msgs.packages" "${ws}" \
+      >"${ws}.log" 2>&1 || rc=$?
+    echo "${rc}" >"${ws}.status"
+  fi
+}
+
 # iface_repos <file> <version>: a repos file with the one fixture entry.
 iface_repos() {
   cat >"$1" <<EOF
@@ -288,4 +337,19 @@ setup() {
   echo "${output}"
   [ "${status}" -eq 1 ]
   grep -qF "entry ${IFACE_ENTRY}: type must be git, got ''" <<<"${output}"
+}
+
+@test "a repo whose root is a Cargo workspace builds the listed package from its subdirectory (issue #23)" {
+  iface_build_cargo_once
+  cat "${IFACE_DIR}/cargo_ws.log"
+  [ "$(cat "${IFACE_DIR}/cargo_ws.status")" = "0" ]
+  [ -d "${IFACE_DIR}/cargo_ws/install/rs_fixture_msgs" ]
+}
+
+@test "a repo whose root is a Cargo workspace installs only the listed package, not the workspace members (issue #23)" {
+  iface_build_cargo_once
+  [ "$(cat "${IFACE_DIR}/cargo_ws.status")" = "0" ] || { cat "${IFACE_DIR}/cargo_ws.log"; false; }
+  run find "${IFACE_DIR}/cargo_ws/install" -mindepth 1 -maxdepth 1 -type d -printf '%f\n'
+  echo "${output}"
+  [ "${output}" = "rs_fixture_msgs" ]
 }
