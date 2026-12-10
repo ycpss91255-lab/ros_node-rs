@@ -7,7 +7,7 @@
 
 load test_helper
 
-RUST_BASE_TAG="${RS_SPEC_REPO}:rust-base"
+RUST_BASE_TAG="$(rs_spec_tag rust-base)"
 
 setup_file() {
   rs_build_once rust-base "${RUST_BASE_TAG}"
