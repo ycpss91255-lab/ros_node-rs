@@ -157,7 +157,7 @@ check_sh() {
 		found = 1
 	}
 	function wordstart(s, i) {
-		return i == 1 || index(" \t;&|()<>", substr(s, i - 1, 1)) > 0
+		return i == 1 || index(meta, substr(s, i - 1, 1)) > 0
 	}
 	function heredoc(s, i, n,    j, strip, d, c, quote) {
 		j = i + 2
@@ -176,7 +176,7 @@ check_sh() {
 			}
 			if (c == q || c == "\"") { quote = c; j++; continue }
 			if (c == "\\") { d = d substr(s, j + 1, 1); j += 2; continue }
-			if (index(" \t;&|()<>", c) > 0) break
+			if (index(meta, c) > 0) break
 			d = d c
 			j++
 		}
@@ -187,7 +187,7 @@ check_sh() {
 		}
 		return j
 	}
-	BEGIN { st = "code"; depth = 0; nh = 0; hi = 0; found = 0 }
+	BEGIN { meta = " \t;&|()<>"; st = "code"; depth = 0; nh = 0; hi = 0; found = 0 }
 	{
 		s = $0
 		n = length(s)
