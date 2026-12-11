@@ -43,6 +43,7 @@ message 的定義與欄位規則照 Autoware message-guidelines；使用者介�
 - node 必須支援 namespace，**不得發布到全域 topic**（不得用 `/` 開頭的絕對名稱寫死在程式裡）。
 - node 之間的資料 topic 用 private 名稱：輸入 `~/input/<port>`、輸出 `~/output/<port>`；除錯與視覺化用 `~/debug/...`。
 - `<port>` 用 snake_case，照 ROS 2 topic 命名規則。
+- 同一個 node 的 port 名稱在輸入與輸出之間唯一：不得有一個輸入 port 和一個輸出 port 同名，因為排程器的接線項目沒有方向欄位，只靠 port 名稱分辨。`node_ros::topics` 遇到跨方向同名的 port 會回傳錯誤。
 
 **我們不同的地方**：Autoware 的 `~/input`、`~/output` 是寫在程式內的名稱慣例；我們把它當成參數 `topics.input.<port>`、`topics.output.<port>` 的預設值，寫在 repo 的參數檔（不寫在程式內），實際名稱可依「topic 名稱覆蓋」一節的分層覆蓋（D46、D50）。其他照搬 Autoware topic-namespaces 與 ROS 2 topic 命名。
 

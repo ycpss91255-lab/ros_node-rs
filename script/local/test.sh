@@ -7,8 +7,7 @@
 #   3. test/bats/repo/ (justfile, CI workflow) in the test-tools image.
 #   4. test/bats/image/ in the test-tools image with the host Docker
 #      socket: the specs build Dockerfile stages (rust-base, devel with a
-#      foreign host user) and inspect them. Images are tagged
-#      ros_node-rs-spec:* locally, never pushed. One spec needs network
+#      foreign host user) and inspect them. One spec needs network
 #      (crates.io).
 # Extra args are passed to bats, e.g. `just test --filter gate`.
 set -euo pipefail
@@ -51,6 +50,12 @@ if [[ "${docker_host}" != unix://* ]]; then
   exit 1
 fi
 docker_sock="${docker_host#unix://}"
-rs_tools_bats test/bats/image -v "${docker_sock}:/var/run/docker.sock" || rc=$?
+rs_env_generated() {
+  sed -n "s/^$1=//p" .env.generated | tail -n 1
+}
+IMAGE_NAME="$(rs_env_generated IMAGE_NAME)" \
+  DOCKER_HUB_USER="$(rs_env_generated DOCKER_HUB_USER)" \
+  rs_tools_bats test/bats/image -v "${docker_sock}:/var/run/docker.sock" \
+  -e IMAGE_NAME -e DOCKER_HUB_USER || rc=$?
 
 exit "${rc}"

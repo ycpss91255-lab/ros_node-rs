@@ -103,8 +103,14 @@ set -u
 export COLCON_LOG_PATH="${ws}/log"
 cd "${ws}"
 
+mapfile -t pkg_dirs < <(find "${ws}/src" -name package.xml -type f -printf '%h\n' | sort -u)
+path_args=(--paths "${ws}/src")
+if ((${#pkg_dirs[@]} > 0)); then
+  path_args=(--paths "${pkg_dirs[@]}")
+fi
+
 if ((${#packages[@]} > 0)); then
-  listed="$(colcon list --base-paths "${ws}/src" --names-only)" ||
+  listed="$(colcon list "${path_args[@]}" --names-only)" ||
     die "colcon list failed in ${ws}/src"
   mapfile -t found <<<"${listed}"
   missing=()
@@ -121,7 +127,7 @@ if ((${#packages[@]} > 0)); then
   select_args=(--packages-up-to "${packages[@]}")
 fi
 colcon build \
-  --base-paths "${ws}/src" \
+  "${path_args[@]}" \
   --build-base "${ws}/build" \
   --install-base "${ws}/install" \
   --event-handlers console_direct+ \

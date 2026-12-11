@@ -21,8 +21,8 @@
 
 load test_helper
 
-RUST_BASE_TAG="${RS_SPEC_REPO}:rust-base"
-DEVEL_TAG="${RS_SPEC_REPO}:devel-foreign-host"
+RUST_BASE_TAG="$(rs_spec_tag rust-base)"
+DEVEL_TAG="$(rs_spec_tag devel-foreign-host)"
 
 setup_file() {
   # Same tags and args as rust_base.bats / devel.bats: cache hits.

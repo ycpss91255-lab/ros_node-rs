@@ -129,6 +129,14 @@ bad=$(grep -oE '[^[:space:]`"(]+/ros_node-rs:devel' "$DOC" | grep -vxF '<user>/r
 grep -qF '<user>/ros_node-rs:devel' "$DOC" ||
 	fail "$DOC does not name the local image '<user>/ros_node-rs:devel'"
 
+need_in '執行' '~/input/in' '~/output/out'
+for old in '~/input/data' '~/output/data' 'topics.input.data' 'topics.output.data' \
+	'qos.input.data' 'qos.output.data'; do
+	if grep -qF -e "$old" "$DOC"; then
+		fail "$DOC still names the old port: $(grep -nF -e "$old" "$DOC" | head -n 3)"
+	fi
+done
+
 # --- result ---------------------------------------------------------------------------------
 if [ "$failures" -ne 0 ]; then
 	echo "FAILED: $failures check(s) failed"

@@ -3,6 +3,6 @@
   ros__parameters:
     topics:
       input:
-        data: /deploy/in
+        in: /deploy/in
       output:
-        data: /deploy/out
+        out: /deploy/out

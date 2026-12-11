@@ -3,8 +3,8 @@
 #
 # Structure under test (set by the repo lead):
 #   - node `ros_node`: the bin target of the ros crate (ros/src/main.rs,
-#     Cargo package $PKG). It subscribes ~/input/data and publishes
-#     ~/output/data (std_msgs/String); the processing lives in the core crate ($CORE):
+#     Cargo package $PKG). It subscribes ~/input/in and publishes
+#     ~/output/out (std_msgs/String); the processing lives in the core crate ($CORE):
 #     output = processing.prefix + input. processing.prefix is a mandatory
 #     parameter with no default in code.
 #   - the ROS package ($PKG): ros/package.xml, built with colcon
@@ -79,7 +79,7 @@ sys.exit("no package " + os.environ["PKG"])
 
 # --- running node ------------------------------------------------------------
 
-@test "ros2 launch (namespace /t): /t/ros_node subscribes input/data, publishes output/data" {
+@test "ros2 launch (namespace /t): /t/ros_node subscribes input/in, publishes output/out" {
   start_launch
   wait_for_endpoints
   echo "subscribers: ${SUBS}"
