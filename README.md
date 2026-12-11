@@ -72,6 +72,18 @@ start_period = "30s"
 
 `<install>` 換成容器裡 colcon install 目錄下的 `node_ros`。
 
+## 參數 schema
+
+`schema/<node>.schema.json` 以 JSON Schema draft-07 描述 `config/<node>.param.yaml`，格式見 [doc/node-spec.md](doc/node-spec.md)。在 devel-test 映像內以 `script/lint/param_schema.sh --repo .` 驗證（`just test` 和 CI 的 `gate` 都會跑）。
+
+數值欄位預設接受 `.nan`、`.inf`、`-.inf`。不允許非有限值的欄位要標註 `"format": "finite"`，參數檔該欄位為 NaN 或 inf 時驗證失敗並寫出欄位名稱：
+
+```json
+"max_range": { "type": "number", "format": "finite" }
+```
+
+沒有標註的欄位不受影響，可以用 `.inf` 表示「沒有上限」。其他 `format` 值不檢查。
+
 ## 從範本建立 node repo
 
 1. 在 GitHub 上按 **Use this template** 建立新 repo，clone 下來後先跑 `just test`，確認全部通過。
