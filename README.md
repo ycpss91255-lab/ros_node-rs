@@ -33,9 +33,17 @@ doc/       doc/node-spec.md 等文件
 | `just lint` | 在 devel 映像裡跑 `cargo fmt --check` 和 `cargo clippy`（警告視為錯誤） |
 | `just docker run` | 進入 devel 容器的互動 shell |
 
-本機映像名稱是 `<user>/ros_node-rs:devel`（`<user>` 是 `.env.generated` 的 `DOCKER_HUB_USER`）。devel 容器的使用者和 host 帳號相同，`.env.generated` 的 `WS_PATH` 掛載在容器的 `~/work`。
+本機映像名稱是 `<user>/<目錄名>:devel`：`<user>` 是 `.env.generated` 的 `DOCKER_HUB_USER`，`<目錄名>` 是 repo 根目錄的目錄名（`setup.toml` 第一條 `[[image.rules]]` 是 `@basename`），主 checkout 就是 `<user>/ros_node-rs:devel`。devel 容器的使用者和 host 帳號相同，`.env.generated` 的 `WS_PATH` 掛載在容器的 `~/work`。
 
 CI（`.github/workflows/main.yaml`）的 `gate` 跑 `just test`。
+
+git worktree 的目錄名是 `<repo>-<suffix>`，映像與 compose project 跟著變成 `<user>/<repo>-<suffix>`，和主 checkout 及其他 worktree 分開，平行跑測試不會互相覆蓋，不需要另外放 `setup.local.toml`。移除 worktree 後，用 base 的 `prune.sh --worktree-orphans` 清掉它遺留的映像。它以 `<workspace>/worktree/<repo>-<suffix>/` 是否存在判斷映像是否遺留（`<workspace>` 預設是 `.env.generated` 的 `WS_PATH`，可用 `--workspace` 覆寫），只清 owner 等於 `DOCKER_HUB_USER` 的映像；worktree 放在別的位置時，不存在的路徑都會被當成遺留，先加 `--dry-run` 確認：
+
+```sh
+./script/prune.sh --worktree-orphans --dry-run
+```
+
+CI 與發布的映像名稱由 `.github/workflows/main.yaml` 的 `image_name`、`archive_name_prefix` 決定，不受目錄名影響。
 
 ## 執行
 
@@ -139,7 +147,7 @@ rclrs 不裝 signal handler，沒有處理時 SIGINT／SIGTERM 的預設動作�
 ## 從範本建立 node repo
 
 1. 在 GitHub 上按 **Use this template** 建立新 repo，clone 下來後先跑 `just test`，確認全部通過。
-2. 改 repo 名稱：`setup.toml` 的 `[[image.rules]] rule = "string:ros_node-rs"`，以及 `.github/workflows/main.yaml` 裡的 `image_name`、`archive_name_prefix`。`publish-rust-base` job 發布的是共用映像，node repo 不需要。
+2. 改 repo 名稱：`.github/workflows/main.yaml` 裡的 `image_name`、`archive_name_prefix`。`setup.toml` 不用改，本機映像名稱取自目錄名。`publish-rust-base` job 發布的是共用映像，node repo 不需要。
 3. 套件名稱在整個系統裡不能重複：把核心 crate `node_core` 改名為 `<module>_core`、ROS 套件（也是 crate）`node_ros` 改名為 `<module>_ros`。要改的檔案：
    - `Cargo.toml`：`[workspace.dependencies]` 的 `node_core`。
    - `core/Cargo.toml`：`[package] name`。
