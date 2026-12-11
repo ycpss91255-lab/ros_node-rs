@@ -1,7 +1,7 @@
 #!/bin/sh
 
 CHECK=${CHECK:-test/sh/comment_check.sh}
-PATHS=${PATHS:-test/sh/comment_check.paths}
+COMMENT_CHECK_PATHS=${COMMENT_CHECK_PATHS:-test/sh/comment_check.paths}
 FIX=test/fixtures/comment_check
 failures=0
 
@@ -33,11 +33,11 @@ if [ ! -f "$CHECK" ]; then
 	finish
 fi
 
-if [ ! -f "$PATHS" ]; then
-	fail "$PATHS does not exist"
+if [ ! -f "$COMMENT_CHECK_PATHS" ]; then
+	fail "$COMMENT_CHECK_PATHS does not exist"
 else
 	for p in core ros; do
-		grep -qxE "$p/?" "$PATHS" || fail "$PATHS: missing entry '$p'"
+		grep -qxE "$p/?" "$COMMENT_CHECK_PATHS" || fail "$COMMENT_CHECK_PATHS: missing entry '$p'"
 	done
 fi
 
@@ -115,6 +115,22 @@ run_check "$FIX/violation/doc_outer.rs"
 [ "$rc" -eq 1 ] || fail "single file path: expected exit 1, got $rc"
 report_lines | grep -qE '(^|/)doc_outer.rs:1: .+' ||
 	fail "single file path: missing report for doc_outer.rs:1"
+
+envdir="$tmpdir/env_paths"
+mkdir -p "$envdir/tree"
+cp "$FIX/violation/line_comment.rs" "$envdir/tree/"
+printf '%s\n' "$envdir/tree" >"$envdir/list"
+out=$(COMMENT_CHECK_PATHS="$envdir/list" PATHS="$envdir/missing" sh "$CHECK" 2>&1)
+rc=$?
+[ "$rc" -eq 1 ] || fail "COMMENT_CHECK_PATHS: expected exit 1 from the listed tree, got $rc; output:
+$out"
+report_lines | grep -qE '(^|/)line_comment.rs:2: .+' ||
+	fail "COMMENT_CHECK_PATHS: missing report for line_comment.rs:2; output:
+$out"
+out=$(COMMENT_CHECK_PATHS="$envdir/missing" PATHS="$envdir/list" sh "$CHECK" 2>&1)
+rc=$?
+[ "$rc" -eq 2 ] || fail "PATHS must be ignored: expected exit 2 for a missing COMMENT_CHECK_PATHS list, got $rc; output:
+$out"
 
 run_check "$FIX/does-not-exist"
 [ "$rc" -eq 2 ] || fail "nonexistent path: expected exit 2, got $rc"
