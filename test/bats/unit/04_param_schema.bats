@@ -169,3 +169,9 @@ check() {
   grep -q 'finite_node' <<<"${output}"
   grep -q 'max_range' <<<"${output}"
 }
+
+@test "finite: a huge integer in a finite-marked integer field passes without a traceback" {
+  check finite_big_int.param.yaml "${PF}/finite_int_node.schema.json"
+  [ "${status}" -eq 0 ]
+  ! grep -q 'Traceback' <<<"${output}"
+}
