@@ -244,7 +244,8 @@ check_sh() {
 			}
 			if (substr(s, i, 3) == "<<<") { i += 3; continue }
 			if (c == "#" && wordstart(s, i)) {
-				if (substr(s, i) !~ /^#[ \t]*shellcheck[ \t]/) report(FNR, "line comment")
+				t = substr(s, i)
+				if (t !~ /^#[ \t]*shellcheck[ \t]/ || t ~ /[ \t]#/) report(FNR, "line comment")
 				break
 			}
 			i++
