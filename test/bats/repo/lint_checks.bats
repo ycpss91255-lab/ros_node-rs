@@ -65,12 +65,12 @@ rs_gate_runs() {
   rs_lint_docker_log | grep -q 'cargo clippy --workspace --all-targets --locked -- -D warnings'
 }
 
-@test "the gate job runs the fmt check through lint.sh (or just lint), not on continue-on-error" {
+@test "the gate job runs the fmt check through lint.sh fmt, not on continue-on-error" {
   run rs_gate_runs
   echo "gate run steps:"
   echo "${output}"
   [ "${status}" -eq 0 ]
-  echo "${output}" | grep -Eq '(^|[[:space:]])(\./)?script/local/lint\.sh[[:space:]]+fmt([[:space:]]|$)|(^|[[:space:]])just[[:space:]]+lint[[:space:]]+fmt([[:space:]]|$)'
+  echo "${output}" | grep -Eq '(^|[[:space:]])(\./)?script/local/lint\.sh[[:space:]]+fmt([[:space:]]|$)'
 }
 
 @test "cargo fmt is defined only in lint.sh, not in a workflow" {
