@@ -1,10 +1,3 @@
-//! node_core reports through the `log` crate only (doc/node-spec.md, "log"):
-//! an empty input is logged at warn level (message contains "empty") and is
-//! still processed; a non-empty input logs no warning.
-//!
-//! A capturing `log::Log` stands in for the ROS layer's logger. The logger
-//! is process-global, so the tests take a lock and clear the capture.
-
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
@@ -32,7 +25,6 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Runs `f` with the capturing logger; returns its result and the records.
 fn captured<R>(f: impl FnOnce() -> R) -> (R, Vec<(Level, String)>) {
     let _serial = lock(&SERIAL);
     INSTALLED.get_or_init(|| {

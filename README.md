@@ -20,7 +20,7 @@ test/      bats 測試、shell 測試、fixture
 doc/       doc/node-spec.md 等文件
 ```
 
-`node_ros` 提供給 node 使用的模組：`topics`（topic 名稱參數）、`qos`（QoS 參數）、`params`（讓 `-p` 優先於參數檔）、`logging`（`log` 轉送到 ROS logging）、`ready`（就緒檔）、`shutdown`（SIGINT／SIGTERM 正常結束）。
+`node_ros` 提供給 node 使用的模組：`topics`（topic 名稱參數）、`qos`（QoS 參數）、`params`（讓 `-p` 優先於參數檔）、`logging`（`log` 轉送到 ROS logging）、`ready`（就緒檔）、`shutdown`（SIGINT／SIGTERM 正常結束），用法見「核心與 node_ros 模組」。
 
 ## 開發
 
@@ -72,6 +72,70 @@ start_period = "30s"
 
 `<install>` 換成容器裡 colcon install 目錄下的 `node_ros`。
 
+## 核心與 node_ros 模組
+
+`node_core` 是純 Rust 核心，不能依賴 rclrs 或任何 ROS crate，所以不需要 ROS 環境就能建置和測試。核心只透過 `log` crate 回報，由 ROS 層轉送到 ROS logging；核心看不到參數，參數由 ROS 層讀出後交給它。範例處理 `Prefixer::process` 回傳 `prefix + input`（prefix 來自參數 `processing.prefix`），輸入為空時照樣處理，並寫一筆 warn。
+
+`node_ros` 是包在 `node_core` 外面的 ROS 2 層（rclrs），建置時需要已 source 的 ROS 環境（`ROS_DISTRO`、`AMENT_PREFIX_PATH`）。它 re-export `node_core` 與 `rclrs`，並提供下列模組；`ros/src/main.rs` 的範例 node 用到了全部模組。
+
+### topics
+
+`topics::input(&node, port)`、`topics::output(&node, port)` 讀必填參數 `topics.<input|output>.<port>` 作為 port 的 topic 名稱，預設值（`~/input/<port>`、`~/output/<port>`）只放在 repo 參數檔。值原樣交給 rcl，由 rcl 展開 `~`；remap 規則 `-r ~/input/<port>:=…` 只在參數維持預設值時才對得上，所以不需要合併邏輯，`-p` 自然優先於 `-r`。參數宣告不了（參數檔和命令列都沒有值）時回傳 `TopicError`，`param()` 是完整參數名稱，例如 `topics.input.in`。
+
+### qos
+
+`qos::input(&node, port)`、`qos::output(&node, port)` 讀必填參數 `qos.<input|output>.<port>.{reliability,durability,history,depth}`，預設值同樣只放在 repo 參數檔。缺值、型別錯或值不合法時回傳 `QosError`，`param()` 是完整參數名稱，例如 `qos.output.out.reliability`。用 `PortQos::profile()` 建立 publisher 或 subscription。
+
+`Topic` 與 `PortQos` 持有它們宣告的參數：rclrs 在參數的 handle 被 drop 時會取消宣告，所以 node 使用期間（直到 spin 結束）都要保留它們。
+
+### params
+
+參數分層是 repo 參數檔 < 部署參數檔 < 啟動時的 `-p`。只靠 rcl 給不出這個順序：有兩個 `--params-file` 時，後面檔案的值會蓋過命令列的 `-p`。所以 `params::cli_param_args(args)` 取出命令列 `--ros-args` 區段裡的 `-p`／`--param` 規則（區段到 `--` 或結尾為止，可以有好幾段），包成 `--ros-args -p <rule>…`（沒有規則時為空），當作 node 專屬參數（rclrs `NodeOptions::arguments`）再交給 node 一次；node 專屬參數的優先順序高於所有全域參數，包括參數檔。規則原樣轉交，rcl 照原本的方式解析，值的型別不變。`params::cli_param_rules(args)` 只回傳規則本身。
+
+```rust
+let node = executor.create_node(
+    "my_node".arguments(node_ros::params::cli_param_args(std::env::args())),
+)?;
+```
+
+帶 node 名稱前綴的規則（`-p <node>:<name>:=<value>`）也會原樣轉交，但對 node 不會生效：rclrs 0.8 只套用存在 `/**` 或 node 完整名稱底下的 `-p` 規則，而 rcl 不接受前綴裡有 `/`。
+
+### logging
+
+`logging::install(&node)` 把 node 的 ROS logger 設成整個 process 的 `log` logger，讓核心的 `log` 紀錄進到 rosout。node 建立後立刻呼叫一次；已經裝過 `log` logger（包括之前呼叫過）就會失敗，所以每個 process 只呼叫一次。同一個 process 有多個 node 時，所有紀錄都送到第一個傳入的 node。
+
+```rust
+node_ros::logging::install(&node)?;
+```
+
+- 等級對應：trace／debug → DEBUG、info → INFO、warn → WARN、error → ERROR。`log` 這邊全部放行，印不印由 ROS logger 的等級（`--log-level`）決定。
+- 每筆紀錄都用 node 的 logger 名稱、從這個模組裡的同一個呼叫點送出，所以 ROS log 的檔案、行號、函式指向 `node_ros::logging`，不是產生紀錄的 `log::warn!`。
+- 重複的紀錄依呼叫點（紀錄的 `file:line`，沒有位置時用 target）節流：每個呼叫點每秒（`THROTTLE_PERIOD`）最多轉送一筆，不分等級，其餘丟掉；視窗從上一筆被轉送的紀錄起算，各呼叫點分開計算。rclrs 本身的節流以呼叫點為 key，在這裡只看得到轉送器那一個呼叫點，所以不能用。節流判斷是 `Throttle`（`Throttle::new(period)`、`allow(file, line, now)`，時鐘由呼叫端傳入，方便測試）。
+
+### ready
+
+node 自己回報就緒：啟動時刪掉舊的就緒檔（容器重啟留下的不能算就緒），初始化（參數、endpoint、核心）完成後寫入就緒檔，正常結束時刪除。檢查指令 `node_ready` 只讀這份本機狀態（`ready::is_ready`）。
+
+```rust
+let mut readiness = node_ros::ready::Readiness::begin(&node)?;
+let topic = node_ros::topics::input(&node, "in")?;
+readiness.ready()?;
+executor.spin(SpinOptions::default()).first_error()?;
+readiness.finish()?;
+```
+
+- 就緒檔是 `<dir>/<name>`：`<dir>` 是環境變數 `ROS_NODE_READY_DIR`（`DIR_ENV`），未設定或為空時用 `/tmp/ros_node_ready`（`DEFAULT_DIR`）；`<name>` 是 node 完整名稱去掉開頭的 `/`，其餘 `/` 換成 `.`（`/t/ros_node` → `t.ros_node`）。這是執行期的慣例，不是 ROS 參數。
+- 內容是 `<pid> <starttime>`，starttime 是 `/proc/<pid>/stat` 的第 22 欄；PID 存活且 starttime 相符才算就緒，PID 被別的 process 重用時不會誤判。其他內容（例如舊的只有 PID 的格式）都不算就緒。
+- `Readiness::begin` 在 node 建立後立刻呼叫；`Readiness::at(path)` 用指定的路徑。`ready()` 寫入本 process 的 PID 與 starttime（必要時建立目錄），先寫到旁邊再 rename，檔案一出現就是完整的。`finish()` 刪除就緒檔；drop 時也會刪，但忽略錯誤。
+
+### shutdown
+
+rclrs 不裝 signal handler，沒有處理時 SIGINT／SIGTERM 的預設動作會在 `spin` 回傳前就結束 process，之後的步驟（例如刪就緒檔）都不會執行。`shutdown::halt_on_signals(executor.commands().clone())` 在 spin 前呼叫一次：第一個 SIGINT 或 SIGTERM 讓 executor 停止 spin，`spin` 正常回傳。每個 handler 觸發後就重設（`SA_RESETHAND`），同一種 signal 再來一次就走預設動作，卡住的 node 還是能中斷；SIGINT 之後的 SIGTERM（或反過來）仍會被接住，但不再做任何事。
+
+### node_ready
+
+`node_ready <node 完整名稱>`：node 的就緒檔記錄的是存活且 starttime 相符的 process 時回傳 0，否則回傳 1；用法錯誤（`-h`／`--help`、沒有或多於一個參數、名稱為空）回傳 2。只讀本機狀態，不查詢 ROS graph，速度足以當 Docker healthcheck。
+
 ## 從範本建立 node repo
 
 1. 在 GitHub 上按 **Use this template** 建立新 repo，clone 下來後先跑 `just test`，確認全部通過。
@@ -81,12 +145,12 @@ start_period = "30s"
    - `core/Cargo.toml`：`[package] name`。
    - `ros/Cargo.toml`：`[package] name`、對 `node_core` 的依賴。
    - `ros/package.xml`：`<name>`。
-   - `ros/src`（`main.rs`、`lib.rs`、`bin/node_ready.rs` 與模組的 doc 範例）、`core/tests`、`ros/tests` 裡的 `use node_core::…`／`use node_ros::…` 與 `node_ros::…` 路徑。
+   - `ros/src`（`main.rs`、`lib.rs`、`bin/node_ready.rs`）、`core/tests`、`ros/tests` 裡的 `use node_core::…`／`use node_ros::…` 與 `node_ros::…` 路徑。
    - `launch/ros_node.launch.xml`：`find-pkg-share` 與 `<node pkg=…>`。
    - `test/package_names.sh`：`PKG=<module>_ros`、`CORE=<module>_core`（測試只從這裡取套件名稱）。
    - `test/fixtures/topic_probe` 不用改：它的 `Cargo.toml` 寫 `@PKG@`，測試建置時換成 `PKG`。
    - `Cargo.lock`：改完後在 devel 容器裡跑 `cargo update --workspace` 重新產生（`just build`、`just test`、`just lint` 都用 `--locked`，lock 裡還是舊名稱會失敗）。
-   - 文件裡的指令範例（本 README、`doc/node-spec.md` 的 `ros2 run node_ros …` 等）一併更新。
+   - 文件裡的指令範例（本 README 的 `ros2 run node_ros …` 與「核心與 node_ros 模組」的程式範例、`doc/node-spec.md` 等）一併更新。
    - 最後在 devel 容器裡跑 `cargo fmt --all`：名稱變了，rustfmt 要的 `use` 排序可能跟著變（例如 `use <module>_core` 排到 `use log` 前面），不跑的話 `just lint` 會失敗。
 4. 把範例 node `ros_node` 改成你的 node 名稱 `<node>`：
    - `ros/Cargo.toml` 的 `[[bin]] name`，`ros/src/main.rs` 的 `NODE_NAME`。
