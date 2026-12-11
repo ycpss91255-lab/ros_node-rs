@@ -1,10 +1,16 @@
 #!/bin/sh
 
 LIST=${COMMENT_CHECK_PATHS:-test/sh/comment_check.paths}
+EXCLUDE=
 
 if [ "$#" -eq 0 ]; then
 	if [ ! -f "$LIST" ]; then
 		echo "comment_check: $LIST not found" >&2
+		exit 2
+	fi
+	EXCLUDE=${COMMENT_CHECK_EXCLUDE:-test/sh/comment_check.exclude}
+	if [ ! -f "$EXCLUDE" ]; then
+		echo "comment_check: $EXCLUDE not found" >&2
 		exit 2
 	fi
 	set --
@@ -29,7 +35,23 @@ files=$(
 		else
 			printf '%s\n' "$p"
 		fi
-	done | sort -u
+	done | sed 's#//*#/#g' | sort -u | awk -v ex="$EXCLUDE" '
+	BEGIN {
+		m = 0
+		if (ex != "") {
+			while ((getline e < ex) > 0) {
+				gsub(/\/\/*/, "/", e)
+				sub(/\/+$/, "", e)
+				if (e != "") x[++m] = e
+			}
+		}
+	}
+	{
+		for (k = 1; k <= m; k++)
+			if ($0 == x[k] || index($0, x[k] "/") == 1) next
+		print
+	}
+	'
 )
 
 [ -n "$files" ] || exit 0
