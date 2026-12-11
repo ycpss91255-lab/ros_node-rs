@@ -7,7 +7,7 @@ setup() {
     "${LINT_REPO}/script/local/"
   printf '#!/usr/bin/env bash\necho "build.sh $*" >>"%s"\n' \
     "${BATS_TEST_TMPDIR}/build.log" >"${LINT_REPO}/script/build.sh"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >>"%s"\n' \
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >>"%s"\nexit "${DOCKER_STUB_RC:-0}"\n' \
     "${BATS_TEST_TMPDIR}/docker.log" >"${BATS_TEST_TMPDIR}/bin/docker"
   chmod +x "${LINT_REPO}/script/build.sh" "${BATS_TEST_TMPDIR}/bin/docker"
 }
@@ -47,6 +47,12 @@ rs_gate_runs() {
   [ "${status}" -eq 0 ]
   run grep -c clippy "${BATS_TEST_TMPDIR}/docker.log"
   [ "${output}" = 0 ]
+}
+
+@test "lint.sh fmt fails when the container check fails" {
+  DOCKER_STUB_RC=1 run rs_lint_run fmt
+  echo "${output}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "lint.sh with no argument (just lint) still runs fmt and clippy" {
