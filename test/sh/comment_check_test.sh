@@ -61,13 +61,23 @@ after_string_with_slashes.rs|3
 after_raw_string.rs|6
 after_char_literal.rs|4
 after_lifetime.rs|3
-comment_after_spdx.rs|6'
+comment_after_spdx.rs|6
+line_comment.sh|2
+trailing_after_code.sh|2
+comment_after_shellcheck.sh|3
+after_quoted_hash.sh|2
+after_param_expansion.sh|3
+after_multiline_string.sh|5
+after_heredoc.sh|6
+shebang_not_first_line.sh|2
+indented_comment.bats|3
+comment_in_bash.bash|1'
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 
 nfiles=0
-for f in "$FIX"/violation/*.rs; do
+for f in "$FIX"/violation/*; do
 	nfiles=$((nfiles + 1))
 	name=${f##*/}
 	exp=$(printf '%s\n' "$EXPECTED" | grep -F "$name|" | cut -d'|' -f2)
@@ -75,7 +85,7 @@ for f in "$FIX"/violation/*.rs; do
 		fail "test bug: no expected line for fixture $name"
 		continue
 	fi
-	d="$tmpdir/${name%.rs}"
+	d="$tmpdir/$name"
 	mkdir -p "$d"
 	cp "$f" "$d/"
 	run_check "$d"
@@ -115,6 +125,15 @@ run_check "$FIX/violation/doc_outer.rs"
 [ "$rc" -eq 1 ] || fail "single file path: expected exit 1, got $rc"
 report_lines | grep -qE '(^|/)doc_outer.rs:1: .+' ||
 	fail "single file path: missing report for doc_outer.rs:1"
+
+run_check "$FIX/violation/line_comment.sh"
+[ "$rc" -eq 1 ] || fail "single sh file path: expected exit 1, got $rc"
+report_lines | grep -qE '(^|/)line_comment.sh:2: .+' ||
+	fail "single sh file path: missing report for line_comment.sh:2"
+
+for f in shell_syntax.sh test_syntax.bats helper_syntax.bash; do
+	[ -f "$FIX/clean/$f" ] || fail "test bug: missing clean fixture $f"
+done
 
 envdir="$tmpdir/env_paths"
 mkdir -p "$envdir/tree"
