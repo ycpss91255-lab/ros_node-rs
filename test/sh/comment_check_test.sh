@@ -2,6 +2,7 @@
 
 CHECK=${CHECK:-test/sh/comment_check.sh}
 COMMENT_CHECK_PATHS=${COMMENT_CHECK_PATHS:-test/sh/comment_check.paths}
+COMMENT_CHECK_EXCLUDE=${COMMENT_CHECK_EXCLUDE:-test/sh/comment_check.exclude}
 FIX=test/fixtures/comment_check
 failures=0
 
@@ -47,6 +48,20 @@ $out"
 if report_lines >/dev/null; then
 	fail "clean fixtures: expected no violation lines, got:
 $(report_lines)"
+fi
+
+WANT_EXCLUDE='test/fixtures/comment_check/violation
+test/fixtures/param_lint'
+
+if [ ! -f "$COMMENT_CHECK_EXCLUDE" ]; then
+	fail "$COMMENT_CHECK_EXCLUDE does not exist"
+else
+	got_exclude=$(sed -e 's#/*$##' "$COMMENT_CHECK_EXCLUDE" | grep -v '^$' | sort)
+	[ "$got_exclude" = "$(printf '%s\n' "$WANT_EXCLUDE" | sort)" ] ||
+		fail "$COMMENT_CHECK_EXCLUDE: expected exactly these entries:
+$WANT_EXCLUDE
+got:
+$got_exclude"
 fi
 
 EXPECTED='line_comment.rs|2
@@ -149,6 +164,57 @@ $out"
 out=$(COMMENT_CHECK_PATHS="$envdir/missing" PATHS="$envdir/list" sh "$CHECK" 2>&1)
 rc=$?
 [ "$rc" -eq 2 ] || fail "PATHS must be ignored: expected exit 2 for a missing COMMENT_CHECK_PATHS list, got $rc; output:
+$out"
+
+exdir="$tmpdir/exclude"
+mkdir -p "$exdir/tree/keep" "$exdir/tree/skip" "$exdir/tree/skipx"
+cp "$FIX/clean/shell_syntax.sh" "$exdir/tree/keep/"
+cp "$FIX/violation/line_comment.sh" "$exdir/tree/skip/"
+cp "$FIX/violation/line_comment.rs" "$exdir/tree/skip/"
+cp "$FIX/violation/trailing_after_code.sh" "$exdir/tree/skipx/"
+printf '%s\n' "$exdir/tree" >"$exdir/paths"
+: >"$exdir/none"
+printf '%s\n' "$exdir/tree/skip" >"$exdir/dir_only"
+printf '%s/\n%s\n' "$exdir/tree/skip" "$exdir/tree/skipx/trailing_after_code.sh" >"$exdir/dir_and_file"
+
+run_excluded() {
+	out=$(COMMENT_CHECK_PATHS="$exdir/paths" COMMENT_CHECK_EXCLUDE="$1" sh "$CHECK" 2>&1)
+	rc=$?
+}
+
+run_excluded "$exdir/none"
+[ "$rc" -eq 1 ] || fail "exclude none: expected exit 1, got $rc; output:
+$out"
+[ "$(report_lines | wc -l)" -eq 3 ] || fail "exclude none: expected 3 violation lines, got:
+$out"
+
+run_excluded "$exdir/dir_only"
+[ "$rc" -eq 1 ] || fail "exclude dir: expected exit 1 for the sibling skipx, got $rc; output:
+$out"
+if report_lines | grep -q '/skip/'; then
+	fail "exclude dir: excluded dir reported:
+$(report_lines | grep '/skip/')"
+fi
+report_lines | grep -qE '/skipx/trailing_after_code.sh:2: .+' ||
+	fail "exclude dir: entry must match whole path components, skipx not reported; output:
+$out"
+
+run_excluded "$exdir/dir_and_file"
+[ "$rc" -eq 0 ] || fail "exclude dir and file: expected exit 0, got $rc; output:
+$out"
+if report_lines >/dev/null; then
+	fail "exclude dir and file: expected no violation lines, got:
+$(report_lines)"
+fi
+
+out=$(COMMENT_CHECK_PATHS="$exdir/paths" COMMENT_CHECK_EXCLUDE="$exdir/missing" sh "$CHECK" 2>&1)
+rc=$?
+[ "$rc" -eq 2 ] || fail "missing exclude list: expected exit 2, got $rc; output:
+$out"
+
+out=$(COMMENT_CHECK_EXCLUDE="$exdir/dir_only" sh "$CHECK" "$exdir/tree/skip" 2>&1)
+rc=$?
+[ "$rc" -eq 1 ] || fail "explicit path arguments are not filtered by the exclude list: expected exit 1, got $rc; output:
 $out"
 
 run_check "$FIX/does-not-exist"
