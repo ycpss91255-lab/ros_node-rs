@@ -1,6 +1,6 @@
 #!/bin/sh
 
-LIST=${PATHS:-test/sh/comment_check.paths}
+LIST=${COMMENT_CHECK_PATHS:-test/sh/comment_check.paths}
 
 if [ "$#" -eq 0 ]; then
 	if [ ! -f "$LIST" ]; then
