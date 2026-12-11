@@ -99,6 +99,40 @@ check() {
   [ "${status}" -eq 2 ]
 }
 
+@test "finite: .nan in a finite-marked field fails (exit 1) and names the field" {
+  check finite_nan.param.yaml "${PF}/finite_node.schema.json"
+  [ "${status}" -eq 1 ]
+  grep -q 'max_range' <<<"${output}"
+}
+
+@test "finite: .inf in a finite-marked field fails (exit 1) and names the field" {
+  check finite_inf.param.yaml "${PF}/finite_node.schema.json"
+  [ "${status}" -eq 1 ]
+  grep -q 'max_range' <<<"${output}"
+}
+
+@test "finite: -.inf in a finite-marked field fails (exit 1) and names the field" {
+  check finite_neg_inf.param.yaml "${PF}/finite_node.schema.json"
+  [ "${status}" -eq 1 ]
+  grep -q 'max_range' <<<"${output}"
+}
+
+@test "finite: a finite value in a finite-marked field passes (exit 0)" {
+  check finite_ok.param.yaml "${PF}/finite_node.schema.json"
+  [ "${status}" -eq 0 ]
+}
+
+@test "finite: .inf in an unmarked number field still passes (exit 0)" {
+  check unmarked_inf.param.yaml "${PF}/finite_node.schema.json"
+  [ "${status}" -eq 0 ]
+}
+
+@test "finite: unmarked fields are not reported when a marked field fails" {
+  check finite_nan.param.yaml "${PF}/finite_node.schema.json"
+  [ "${status}" -eq 1 ]
+  ! grep -q 'timeout_sec' <<<"${output}"
+}
+
 # --- --repo mode ---------------------------------------------------------------
 
 @test "--repo: every param file matches its schema (exit 0)" {
@@ -126,4 +160,12 @@ check() {
   run "${PS}" --repo "${PF}/does_not_exist"
   echo "exit=${status}"; echo "${output}"
   [ "${status}" -eq 2 ]
+}
+
+@test "--repo: .inf in a finite-marked field fails (exit 1), names file and field" {
+  run "${PS}" --repo "${PF}/repo_nonfinite"
+  echo "exit=${status}"; echo "${output}"
+  [ "${status}" -eq 1 ]
+  grep -q 'finite_node' <<<"${output}"
+  grep -q 'max_range' <<<"${output}"
 }
