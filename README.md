@@ -37,7 +37,7 @@ doc/       doc/node-spec.md 等文件
 
 CI（`.github/workflows/main.yaml`）的 `gate` 跑 `just test`。
 
-`just test` 的測試容器（compose 的 `test` 服務）使用 private IPC：`setup.toml` 的 `["stage:devel-test"]` 設 `"network.ipc" = "private"`，`just docker setup apply` 產生的 `compose.yaml` 裡 `test` 服務為 `ipc: private`。測試裡的 ROS 節點用 Fast DDS 的共享記憶體傳輸，在 host IPC 下會把 `fastrtps_*` 區段檔寫進主機 `/dev/shm`，節點異常結束時留下的檔案會持續累積，也會和主機或其他容器的 DDS 參與者經共享記憶體互通。private IPC 讓這些檔案只留在測試容器自己的 `/dev/shm`，容器移除時一起清掉，容器內節點之間仍可經共享記憶體通訊。devel 服務（`just docker run`）的 `ipc` 維持 `[network]` 的 `host`，執行期預設不變。
+`just test` 的測試容器（compose 的 `test` 服務）使用 private IPC：`setup.toml` 的 `["stage:devel-test"]` 設 `"network.ipc" = "private"`。測試裡的 ROS 節點用 Fast DDS 共享記憶體傳輸，在 host IPC 下會把 `fastrtps_*` 檔寫進主機 `/dev/shm`，節點異常結束就留下並累積，也會經共享記憶體和主機或其他容器的 DDS 參與者互通。private IPC 讓這些檔案留在容器自己的 `/dev/shm`，容器移除時一起清掉，容器內節點之間仍走共享記憶體。`/dev/shm` 大小是 Docker 預設 64 MB，可用 `[resources] shm_size` 調整（只對非 host IPC 的服務生效）。devel 服務（`just docker run`）維持 `[network]` 的 `ipc = "host"`，執行期預設不變。
 
 git worktree 的目錄名是 `<repo>-<suffix>`，映像與 compose project 跟著變成 `<user>/<repo>-<suffix>`，和主 checkout 及其他 worktree 分開，平行跑測試不會互相覆蓋，不需要另外放 `setup.local.toml`。
 
