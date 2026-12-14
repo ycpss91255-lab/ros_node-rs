@@ -109,7 +109,7 @@ wait_group_gone() {
   echo "launch.log:"
   cat "${launch_log}"
   [ "${gone}" -eq 0 ]
-  ! grep -E '\[ros_node-[0-9]+\]: process has died' "${launch_log}"
+  ! grep -E '\[ros_node-[0-9]+\]: process has died' "${launch_log}" || false
   grep -E '\[ros_node-[0-9]+\]: process has finished cleanly' "${launch_log}"
 }
 
