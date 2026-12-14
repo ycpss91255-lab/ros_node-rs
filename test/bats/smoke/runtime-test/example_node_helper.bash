@@ -38,7 +38,7 @@ rt_share() {
     { echo "${PKG} is not installed in this image"; return 1; }
 }
 
-rt_start() {
+start_node() {
   timeout --signal=INT --kill-after=5 120 "$@" >"${NODE_LOG}" 2>&1 3>&- &
   NODE_PID=$!
 }

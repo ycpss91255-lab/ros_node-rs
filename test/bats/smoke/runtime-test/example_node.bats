@@ -25,13 +25,13 @@ teardown() {
   local share
   share="$(rt_share)" || { echo "${share}"; return 1; }
   ! rt_ready "${RT_RUN_NODE}" || { echo "${RT_RUN_NODE} is ready before it was started"; return 1; }
-  rt_start ros2 run "${PKG}" ros_node --ros-args -r __ns:=/t --params-file "${share}/config/ros_node.param.yaml"
+  start_node ros2 run "${PKG}" ros_node --ros-args -r __ns:=/t --params-file "${share}/config/ros_node.param.yaml"
   rt_wait_ready "${RT_RUN_NODE}"
 }
 
 @test "runtime: ros2 launch starts ros_node from the installed launch file and it becomes ready" {
   rt_share >/dev/null || { rt_share; return 1; }
   ! rt_ready "${RT_LAUNCH_NODE}" || { echo "${RT_LAUNCH_NODE} is ready before it was launched"; return 1; }
-  rt_start ros2 launch "${PKG}" ros_node.launch.xml
+  start_node ros2 launch "${PKG}" ros_node.launch.xml
   rt_wait_ready "${RT_LAUNCH_NODE}"
 }
