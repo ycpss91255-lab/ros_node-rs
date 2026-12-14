@@ -45,15 +45,15 @@ rs_host_shm_ls() {
 
 @test "ipc: a ROS node in the just test container leaves no fastrtps_* file in host /dev/shm" {
   rs_ipc_container
-  rs_ipc_exec 'nohup ros2 topic pub -r 10 /rs_ipc_probe std_msgs/msg/String "{data: ipc}" >/tmp/rs_ipc_pub.log 2>&1 &'
-  run rs_ipc_exec 'timeout 60 ros2 topic echo --once /rs_ipc_probe std_msgs/msg/String'
+  rs_ipc_exec 'nohup timeout --kill-after=5 300 ros2 topic pub -r 10 /rs_ipc_probe std_msgs/msg/String "{data: ipc}" >/tmp/rs_ipc_pub.log 2>&1 & echo $! >/tmp/rs_ipc_pub.pid'
+  run rs_ipc_exec 'timeout --kill-after=5 60 ros2 topic echo --once /rs_ipc_probe std_msgs/msg/String'
   echo "echo status=${status} output=${output}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"data: ipc"* ]]
   local inside="${BATS_TEST_TMPDIR}/inside" host="${BATS_TEST_TMPDIR}/host"
   rs_ipc_exec 'ls -1 /dev/shm | grep -E "^fastrtps_[0-9a-f]{16}$" || true' | sort -u >"${inside}"
   rs_host_shm_ls | sort -u >"${host}"
-  rs_ipc_exec 'pkill -INT -f "ros2 topic pub" || true; sleep 2'
+  rs_ipc_exec 'kill -INT "$(cat /tmp/rs_ipc_pub.pid)" 2>/dev/null || true; sleep 2'
   local shared
   shared="$(comm -12 "${inside}" "${host}")"
   echo "fastrtps segments in container /dev/shm: $(wc -l <"${inside}")"
