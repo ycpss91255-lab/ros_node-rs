@@ -18,6 +18,7 @@ rs_apply_copy() {
 setup_file() {
   rs_apply_copy ros_node-rs
   rs_apply_copy ros_node-rs-wt
+  rs_apply_copy demo_ws/ros_node-rs-wt
 }
 
 rs_generated_image_name() {
@@ -51,4 +52,11 @@ rs_generated_image_name() {
   [ -n "${main}" ]
   [ -n "${wt}" ]
   [ "${main}" != "${wt}" ]
+}
+
+@test "setup.sh apply in a copy at demo_ws/ros_node-rs-wt gives IMAGE_NAME ros_node-rs-wt" {
+  run rs_generated_image_name demo_ws/ros_node-rs-wt
+  echo "IMAGE_NAME=${output} want ros_node-rs-wt"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "ros_node-rs-wt" ]
 }
