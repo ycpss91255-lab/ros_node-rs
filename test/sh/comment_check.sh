@@ -245,7 +245,7 @@ check_sh() {
 			if (substr(s, i, 3) == "<<<") { i += 3; continue }
 			if (c == "#" && wordstart(s, i)) {
 				t = substr(s, i)
-				if (t !~ /^#[ \t]*shellcheck[ \t]/ || t ~ /[ \t]#/) report(FNR, "line comment")
+				if (t !~ /^#[ \t]*shellcheck([ \t]+[A-Za-z][A-Za-z0-9_-]*=[^ \t]*)+[ \t]*$/) report(FNR, "line comment")
 				break
 			}
 			i++
