@@ -54,6 +54,7 @@ jobs:
       # this Dockerfile (APT_MIRROR_DEBIAN), so they are not repeated here.
       build_args: |
         BASE_IMAGE=ros:humble-ros-base
+        RUNTIME_IMAGE=ros:humble-ros-core
 
   publish-rust-base:
     # Publishes the shared `rust-base` stage (ROS 2 + Rust + Rust interface
