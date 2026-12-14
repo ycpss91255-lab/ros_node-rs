@@ -158,7 +158,7 @@ check_sh() {
 		found = 1
 	}
 	function wordstart(s, i) {
-		return i == 1 || index(meta, substr(s, i - 1, 1)) > 0
+		return i == 1 || (index(meta, substr(s, i - 1, 1)) > 0 && esc != i - 1)
 	}
 	function heredoc(s, i, n,    j, strip, d, c, quote) {
 		j = i + 2
@@ -203,6 +203,7 @@ check_sh() {
 		}
 		if (FNR == 1 && substr(s, 1, 2) == "#!") next
 		i = 1
+		esc = 0
 		while (i <= n) {
 			c = substr(s, i, 1)
 			if (st == "sq") {
@@ -226,7 +227,7 @@ check_sh() {
 				i++
 				continue
 			}
-			if (c == "\\") { i += 2; continue }
+			if (c == "\\") { esc = i + 1; i += 2; continue }
 			if (c == q) { st = "sq"; i++; continue }
 			if (c == "\"") { st = "dq"; i++; continue }
 			if (c == "$" && substr(s, i + 1, 1) == q) { st = "dsq"; i += 2; continue }
