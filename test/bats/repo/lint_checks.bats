@@ -82,3 +82,47 @@ rs_gate_runs() {
   done < <(rs_workflow_files)
   [ "$(grep -c 'cargo fmt --all --check' "${RS_SRC}/script/local/lint.sh")" -eq 1 ]
 }
+
+@test "lint.sh clippy runs cargo clippy -D warnings in the devel image" {
+  run rs_lint_run clippy
+  echo "${output}"
+  echo "build: $(cat "${BATS_TEST_TMPDIR}/build.log" 2>/dev/null)"
+  echo "docker: $(rs_lint_docker_log)"
+  [ "${status}" -eq 0 ]
+  grep -qx 'build.sh devel' "${BATS_TEST_TMPDIR}/build.log"
+  rs_lint_docker_log | grep -qx devel
+  rs_lint_docker_log | grep -q 'cargo clippy --workspace --all-targets --locked -- -D warnings'
+}
+
+@test "lint.sh clippy does not run cargo fmt" {
+  run rs_lint_run clippy
+  echo "${output}"
+  echo "docker: $(rs_lint_docker_log)"
+  [ "${status}" -eq 0 ]
+  run grep -c 'cargo fmt' "${BATS_TEST_TMPDIR}/docker.log"
+  [ "${output}" = 0 ]
+}
+
+@test "lint.sh clippy fails when the container check fails" {
+  DOCKER_STUB_RC=1 run rs_lint_run clippy
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "the gate job runs clippy through lint.sh clippy, not on continue-on-error" {
+  run rs_gate_runs
+  echo "gate run steps:"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  echo "${output}" | grep -Eq '(^|[[:space:]])(\./)?script/local/lint\.sh[[:space:]]+clippy([[:space:]]|$)'
+}
+
+@test "cargo clippy is defined only in lint.sh, not in a workflow" {
+  local f
+  while IFS= read -r f; do
+    echo "checking ${f}"
+    run grep -c 'cargo clippy' "${f}"
+    [ "${output}" = 0 ]
+  done < <(rs_workflow_files)
+  [ "$(grep -c 'cargo clippy --workspace --all-targets --locked -- -D warnings' "${RS_SRC}/script/local/lint.sh")" -eq 1 ]
+}
