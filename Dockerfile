@@ -14,12 +14,11 @@
 # Stages:
 #   sys           - User/group, locale, timezone
 #   devel-base    - Development tools and packages
-#   builder       - Compile/build stage (optional; opt-in for runtime split, keeps source)
+#   builder       - Release colcon build of the node into /opt/app/install
 #   devel         - Application-specific tools + entrypoint
 #   devel-test    - Lint + bats smoke test (ephemeral, discarded after build)
-#   runtime-base  - Minimal runtime base (sudo + tini + ldd-driven libs), optional
-#   runtime       - Minimal runtime image (COPY --from=builder install trees), optional
-#   runtime-test  - Runtime install-check + bats smoke (ephemeral, optional)
+#   runtime       - ${RUNTIME_IMAGE} + the install trees COPYed from builder
+#   runtime-test  - Runtime bats smoke (ephemeral, discarded after build)
 #
 # The generalized `-test` stage rule: EVERY `-test` stage is
 #   `FROM <the real stage it tests>` (devel-test FROM devel,
@@ -32,7 +31,7 @@
 #   fat tools base) silently masks the very bugs `-test` exists to catch
 #   -- runtime-test's `ldd` scan would resolve missing `.so`s against
 #   the tools base and report a false green while the shipped runtime is
-#   still broken (ros1_bridge#123). See the runtime-test block below.
+#   still broken (ros1_bridge#123).
 #
 #   Flavour-specific test tooling (e.g. ROS: colcon test / ament_* /
 #   launch_testing) is the CONSUMER's responsibility, installed in its
