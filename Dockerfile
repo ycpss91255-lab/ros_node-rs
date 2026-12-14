@@ -760,18 +760,18 @@ RUN interfaces-build /opt/interfaces/interfaces.repos \
     rm -rf /opt/interfaces/build /opt/interfaces/log
 
 WORKDIR /build_ws
-COPY Cargo.toml Cargo.lock src/ros_node-rs/
-COPY core/ src/ros_node-rs/core/
-COPY ros/ src/ros_node-rs/ros/
-COPY config/ src/ros_node-rs/config/
-COPY schema/ src/ros_node-rs/schema/
-COPY launch/ src/ros_node-rs/launch/
+COPY Cargo.toml Cargo.lock src/
+COPY core/ src/core/
+COPY ros/ src/ros/
+COPY config/ src/config/
+COPY schema/ src/schema/
+COPY launch/ src/launch/
 
 RUN set +u && \
     . "/opt/ros/${ROS_DISTRO}/setup.bash" && \
     . /opt/interfaces/install/setup.bash && \
     set -u && \
-    colcon build --base-paths src --packages-up-to node_ros \
+    colcon build --base-paths src/ros \
         --install-base /opt/app/install \
         --cargo-args --release && \
     find /opt/app/install -type d -path '*/share/*/rust' -prune -exec rm -rf {} +
