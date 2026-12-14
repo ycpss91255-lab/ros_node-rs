@@ -35,12 +35,13 @@ files=$(
 		else
 			printf '%s\n' "$p"
 		fi
-	done | sed 's#//*#/#g' | sort -u | awk -v ex="$EXCLUDE" '
+	done | sed -e 's#//*#/#g' -e 's#^\(\./\)*##' | sort -u | awk -v ex="$EXCLUDE" '
 	BEGIN {
 		m = 0
 		if (ex != "") {
 			while ((getline e < ex) > 0) {
 				gsub(/\/\/*/, "/", e)
+				sub(/^(\.\/)+/, "", e)
 				sub(/\/+$/, "", e)
 				if (e != "") x[++m] = e
 			}
