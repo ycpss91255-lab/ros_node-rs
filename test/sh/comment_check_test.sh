@@ -88,7 +88,8 @@ shebang_not_first_line.sh|2
 indented_comment.bats|3
 comment_in_bash.bash|1
 shellcheck_with_note.sh|2
-shellcheck_codes_with_note.bats|3'
+shellcheck_codes_with_note.bats|3
+shellcheck_prose.sh|2'
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
