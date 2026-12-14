@@ -20,7 +20,7 @@ rs_test_compose() {
 rs_ipc_container() {
   if [[ -z "$(docker ps -q --filter "name=^${RS_IPC_CTR}$")" ]]; then
     docker rm -f "${RS_IPC_CTR}" >/dev/null 2>&1 || true
-    rs_test_compose run -d --no-deps --name "${RS_IPC_CTR}" \
+    rs_test_compose run -d --rm --no-deps --name "${RS_IPC_CTR}" \
       --entrypoint /bin/bash test -c 'sleep 600' >/dev/null
   fi
 }
