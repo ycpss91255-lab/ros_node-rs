@@ -781,6 +781,17 @@ RUN set +u && \
 # hadolint ignore=DL3006
 FROM ${RUNTIME_IMAGE} AS runtime
 
+ARG DEBIAN_FRONTEND=noninteractive
+
+COPY --chmod=0755 .base/dist/script/docker/build/apt-retry.sh /usr/local/libexec/base/apt-retry.sh
+COPY .base/dist/script/docker/build/80-base-retries /etc/apt/apt.conf.d/80-base-retries
+RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
+        "ros-${ROS_DISTRO}-tf2-msgs" \
+        "ros-${ROS_DISTRO}-rosbag2-interfaces" \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
 COPY --from=builder /opt/interfaces/install /opt/interfaces/install
 COPY --from=builder /opt/app/install /opt/app/install
 COPY --chmod=0755 script/entrypoint.sh /entrypoint.sh
