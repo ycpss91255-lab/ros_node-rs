@@ -1,9 +1,3 @@
-//! Example node `ros_node`: subscribes `~/input/in`, publishes
-//! `~/output/out` (std_msgs/String). Each output is the input after the
-//! core's processing (node_core::Prefixer). Topic names, each port's QoS
-//! and the prefix are mandatory parameters: their values come from
-//! config/ros_node.param.yaml (or a later layer), never from code.
-
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,16 +22,11 @@ fn main() -> ExitCode {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::default_from_env()?;
     let mut executor = context.create_basic_executor();
-    // `-p` beats both param files (repo < deployment < -p).
     let node = executor
         .create_node(NODE_NAME.arguments(node_ros::params::cli_param_args(std::env::args())))?;
-    // The core's `log` records go to this node's ROS logger (rosout).
     node_ros::logging::install(&node)?;
-    // An old ready file goes now; a new one only once initialisation is done.
     let mut readiness = node_ros::ready::Readiness::begin(&node)?;
 
-    // Every handle stays alive until spin returns: rclrs undeclares a
-    // parameter when its handle is dropped.
     let input = node_ros::topics::input(&node, "in")?;
     let output = node_ros::topics::output(&node, "out")?;
     let input_qos = node_ros::qos::input(&node, "in")?;
@@ -58,7 +47,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 data: core.process(&msg.data),
             };
             if let Err(e) = publisher.publish(out) {
-                // A failed message must not stop the node; repeats are throttled.
                 log_error!(
                     logger.throttle(Duration::from_secs(1)),
                     "output/out: publish failed: {e}"
@@ -67,7 +55,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    // SIGINT / SIGTERM halt the spin, so the ready file is deleted below.
     node_ros::shutdown::halt_on_signals(executor.commands().clone())?;
     readiness.ready()?;
 

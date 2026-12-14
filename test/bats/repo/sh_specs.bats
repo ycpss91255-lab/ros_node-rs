@@ -40,3 +40,13 @@ run_spec() {
   run_spec package_names_test.sh
   [ "${status}" -eq 0 ]
 }
+
+@test "comment check passes its fixtures (test/sh/comment_check_test.sh)" {
+  run_spec comment_check_test.sh
+  [ "${status}" -eq 0 ]
+}
+
+@test "listed paths carry no comments (test/sh/comment_check.sh)" {
+  run_spec comment_check.sh
+  [ "${status}" -eq 0 ]
+}
