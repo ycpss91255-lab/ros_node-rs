@@ -152,7 +152,7 @@ rclrs 不裝 signal handler，沒有處理時 SIGINT／SIGTERM 的預設動作�
 ## 從範本建立 node repo
 
 1. 在 GitHub 上按 **Use this template** 建立新 repo，clone 下來後先跑 `just test`，確認全部通過。
-2. 改 repo 名稱：`.github/workflows/main.yaml` 裡的 `image_name`、`archive_name_prefix`。`setup.toml` 不用改，本機映像名稱取自目錄名。`publish-rust-base` job 發布的是共用映像，node repo 不需要。
+2. 改 repo 名稱：`.github/workflows/main.yaml` 裡的 `image_name`、`archive_name_prefix`。`just test` 會用 `test/sh/image_name_check.sh` 檢查 `image_name`、`archive_name_prefix` 等於 repo 名稱（取自 `GITHUB_REPOSITORY`，沒設定時取自 `origin` 的網址），沒改名會失敗並指出要改的欄位。`setup.toml` 不用改，本機映像名稱取自目錄名。`publish-rust-base` job 發布的是共用映像，node repo 不需要。
 3. 套件名稱在整個系統裡不能重複：把核心 crate `node_core` 改名為 `<module>_core`、ROS 套件（也是 crate）`node_ros` 改名為 `<module>_ros`。要改的檔案：
    - `Cargo.toml`：`[workspace.dependencies]` 的 `node_core`。
    - `core/Cargo.toml`：`[package] name`。

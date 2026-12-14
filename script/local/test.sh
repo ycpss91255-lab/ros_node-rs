@@ -40,7 +40,16 @@ rs_tools_bats() {
 }
 bats_args=("$@")
 
-rs_tools_bats test/bats/repo || rc=$?
+github_repository="${GITHUB_REPOSITORY:-}"
+if [[ -z "${github_repository}" ]]; then
+  origin_url="$(git remote get-url origin)"
+  origin_url="${origin_url%/}"
+  origin_url="${origin_url%.git}"
+  origin_owner="${origin_url%/*}"
+  github_repository="${origin_owner##*[/:]}/${origin_url##*/}"
+fi
+
+rs_tools_bats test/bats/repo -e GITHUB_REPOSITORY="${github_repository}" || rc=$?
 
 # The image specs drive the host daemon: mount the socket of the active
 # docker context (DOCKER_HOST, rootless, ...), not a fixed path.
