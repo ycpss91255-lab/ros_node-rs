@@ -89,7 +89,8 @@ indented_comment.bats|3
 comment_in_bash.bash|1
 shellcheck_with_note.sh|2
 shellcheck_codes_with_note.bats|3
-shellcheck_prose.sh|2'
+shellcheck_prose.sh|2
+quote_in_param_expansion.sh|3'
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
