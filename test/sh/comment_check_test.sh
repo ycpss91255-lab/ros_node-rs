@@ -210,6 +210,22 @@ if report_lines >/dev/null; then
 $(report_lines)"
 fi
 
+for combo in \
+	"./$FIX|$FIX/violation" \
+	"$FIX|./$FIX/violation" \
+	"./$FIX|./$FIX/violation/"; do
+	printf '%s\n' "${combo%%|*}" >"$exdir/dot_paths"
+	printf '%s\n' "${combo#*|}" >"$exdir/dot_exclude"
+	out=$(COMMENT_CHECK_PATHS="$exdir/dot_paths" COMMENT_CHECK_EXCLUDE="$exdir/dot_exclude" sh "$CHECK" 2>&1)
+	rc=$?
+	[ "$rc" -eq 0 ] || fail "leading ./ (paths '${combo%%|*}', exclude '${combo#*|}'): expected exit 0, got $rc; output:
+$out"
+	if report_lines | grep -q '/violation/'; then
+		fail "leading ./ (paths '${combo%%|*}', exclude '${combo#*|}'): excluded violation fixtures reported:
+$(report_lines | grep '/violation/' | head -3)"
+	fi
+done
+
 out=$(COMMENT_CHECK_PATHS="$exdir/paths" COMMENT_CHECK_EXCLUDE="$exdir/missing" sh "$CHECK" 2>&1)
 rc=$?
 [ "$rc" -eq 2 ] || fail "missing exclude list: expected exit 2, got $rc; output:
