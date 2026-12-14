@@ -85,6 +85,18 @@ start_period = "30s"
 
 `<install>` 換成容器裡 colcon install 目錄下的 `node_ros`。
 
+## runtime 映像
+
+Dockerfile 的 `runtime` stage 是只用來執行 node 的映像：從 `RUNTIME_IMAGE`（預設 `ros:humble-ros-core`）開始，只放 `builder` stage 以 release 建好的 colcon install（`/opt/app/install`）和介面套件（`/opt/interfaces/install`），不含 Rust 工具鏈和本 repo 的原始碼。容器的 `/entrypoint.sh` 會 source 這兩個 install，可以直接 `ros2 run`／`ros2 launch`：
+
+```sh
+docker run --rm <image> ros2 launch node_ros ros_node.launch.xml
+```
+
+`runtime-test` stage 建在 `runtime` 上，在映像裡跑 `test/bats/smoke/runtime-test/` 的煙霧測試（`ros2 run` 與 `ros2 launch` 啟動範例 node 並等到就緒），測試失敗時建置就失敗。CI 的 build-worker 依 Dockerfile 有沒有這兩個 stage 決定要不要建，本 repo 兩者都建；runtime 映像目前不發布。
+
+`RUNTIME_IMAGE` 必須和 `BASE_IMAGE` 是同一個 ROS 版本（`BASE_IMAGE=ros:<distro>-ros-base` 對應 `RUNTIME_IMAGE=ros:<distro>-ros-core`）：install 是用 `BASE_IMAGE` 的 ROS 建的。換 ROS 版本時 `RUNTIME_IMAGE` 和 `BASE_IMAGE` 要一起改，`setup.toml` 的 `[[build.args]]` 和 `.github/workflows/main.yaml` 的 `build_args` 都要改。
+
 ## 核心與 node_ros 模組
 
 `node_core` 是純 Rust 核心，不能依賴 rclrs 或任何 ROS crate，所以不需要 ROS 環境就能建置和測試。核心只透過 `log` crate 回報，由 ROS 層轉送到 ROS logging；核心看不到參數，參數由 ROS 層讀出後交給它。範例處理 `Prefixer::process` 回傳 `prefix + input`（prefix 來自參數 `processing.prefix`），輸入為空時照樣處理，並寫一筆 warn。
