@@ -37,10 +37,13 @@ doc/       doc/node-spec.md 等文件
 
 CI（`.github/workflows/main.yaml`）的 `gate` 跑 `just test`。
 
-git worktree 的目錄名是 `<repo>-<suffix>`，映像與 compose project 跟著變成 `<user>/<repo>-<suffix>`，和主 checkout 及其他 worktree 分開，平行跑測試不會互相覆蓋，不需要另外放 `setup.local.toml`。移除 worktree 後，用 base 的 `prune.sh --worktree-orphans` 清掉它遺留的映像。它以 `<workspace>/worktree/<repo>-<suffix>/` 是否存在判斷映像是否遺留（`<workspace>` 預設是 `.env.generated` 的 `WS_PATH`，可用 `--workspace` 覆寫），只清 owner 等於 `DOCKER_HUB_USER` 的映像；worktree 放在別的位置時，不存在的路徑都會被當成遺留，先加 `--dry-run` 確認：
+git worktree 的目錄名是 `<repo>-<suffix>`，映像與 compose project 跟著變成 `<user>/<repo>-<suffix>`，和主 checkout 及其他 worktree 分開，平行跑測試不會互相覆蓋，不需要另外放 `setup.local.toml`。
+
+不建議對本 repo 使用 base 的 `prune.sh --worktree-orphans` 清除遺留映像：它把名稱含 `-` 的映像都當成 worktree 映像，並只在 `<workspace>/worktree/<name>/` 找對應的 worktree（`<workspace>` 預設是 `.env.generated` 的 `WS_PATH`）。本 repo 名稱 `ros_node-rs` 本身含 `-`，主 checkout 的映像一定會被列為遺留；worktree 不在 `<workspace>/worktree/` 底下時，還在用的 worktree 映像也會被列入。移除 worktree 後，改為手動清除它遺留的映像：先列出，確認哪些屬於已移除的 worktree，再逐一刪除：
 
 ```sh
-./script/prune.sh --worktree-orphans --dry-run
+docker images '<user>/<repo>-*'
+docker rmi <user>/<repo>-<suffix>:<tag>
 ```
 
 CI 與發布的映像名稱由 `.github/workflows/main.yaml` 的 `image_name`、`archive_name_prefix` 決定，不受目錄名影響。
