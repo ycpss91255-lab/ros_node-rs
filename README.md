@@ -33,9 +33,22 @@ doc/       doc/node-spec.md 等文件
 | `just lint` | 在 devel 映像裡跑 `cargo fmt --check` 和 `cargo clippy`（警告視為錯誤） |
 | `just docker run` | 進入 devel 容器的互動 shell |
 
-本機映像名稱是 `<user>/ros_node-rs:devel`（`<user>` 是 `.env.generated` 的 `DOCKER_HUB_USER`）。devel 容器的使用者和 host 帳號相同，`.env.generated` 的 `WS_PATH` 掛載在容器的 `~/work`。
+本機映像名稱是 `<user>/<目錄名>:devel`：`<user>` 是 `.env.generated` 的 `DOCKER_HUB_USER`，`<目錄名>` 是 repo 根目錄的目錄名（`setup.toml` 第一條 `[[image.rules]]` 是 `@basename`），主 checkout 就是 `<user>/ros_node-rs:devel`。devel 容器的使用者和 host 帳號相同，`.env.generated` 的 `WS_PATH` 掛載在容器的 `~/work`。
 
 CI（`.github/workflows/main.yaml`）的 `gate` 跑 `just test`。
+
+`just test` 的測試容器（compose 的 `test` 服務）使用 private IPC：`setup.toml` 的 `["stage:devel-test"]` 設 `"network.ipc" = "private"`。測試裡的 ROS 節點用 Fast DDS 共享記憶體傳輸，在 host IPC 下會把 `fastrtps_*` 檔寫進主機 `/dev/shm`，節點異常結束就留下並累積，也會經共享記憶體和主機或其他容器的 DDS 參與者互通。private IPC 讓這些檔案留在容器自己的 `/dev/shm`，容器移除時一起清掉，容器內節點之間仍走共享記憶體。`/dev/shm` 大小是 Docker 預設 64 MB，可用 `[resources] shm_size` 調整（只對非 host IPC 的服務生效）。devel 服務（`just docker run`）維持 `[network]` 的 `ipc = "host"`，執行期預設不變。
+
+git worktree 的目錄名是 `<repo>-<suffix>`，映像與 compose project 跟著變成 `<user>/<repo>-<suffix>`，和主 checkout 及其他 worktree 分開，平行跑測試不會互相覆蓋，不需要另外放 `setup.local.toml`。
+
+不建議對本 repo 使用 base 的 `prune.sh --worktree-orphans` 清除遺留映像：它把名稱含 `-` 的映像都當成 worktree 映像，並只在 `<workspace>/worktree/<name>/` 找對應的 worktree（`<workspace>` 預設是 `.env.generated` 的 `WS_PATH`）。本 repo 名稱 `ros_node-rs` 本身含 `-`，主 checkout 的映像一定會被列為遺留；worktree 不在 `<workspace>/worktree/` 底下時，還在用的 worktree 映像也會被列入。移除 worktree 後，改為手動清除它遺留的映像：先列出，確認哪些屬於已移除的 worktree，再逐一刪除：
+
+```sh
+docker images '<user>/<repo>-*'
+docker rmi <user>/<repo>-<suffix>:<tag>
+```
+
+CI 與發布的映像名稱由 `.github/workflows/main.yaml` 的 `image_name`、`archive_name_prefix` 決定，不受目錄名影響。
 
 ## 執行
 
@@ -139,7 +152,7 @@ rclrs 不裝 signal handler，沒有處理時 SIGINT／SIGTERM 的預設動作�
 ## 從範本建立 node repo
 
 1. 在 GitHub 上按 **Use this template** 建立新 repo，clone 下來後先跑 `just test`，確認全部通過。
-2. 改 repo 名稱：`setup.toml` 的 `[[image.rules]] rule = "string:ros_node-rs"`，以及 `.github/workflows/main.yaml` 裡的 `image_name`、`archive_name_prefix`。`publish-rust-base` job 發布的是共用映像，node repo 不需要。
+2. 改 repo 名稱：`.github/workflows/main.yaml` 裡的 `image_name`、`archive_name_prefix`。`setup.toml` 不用改，本機映像名稱取自目錄名。`publish-rust-base` job 發布的是共用映像，node repo 不需要。
 3. 套件名稱在整個系統裡不能重複：把核心 crate `node_core` 改名為 `<module>_core`、ROS 套件（也是 crate）`node_ros` 改名為 `<module>_ros`。要改的檔案：
    - `Cargo.toml`：`[workspace.dependencies]` 的 `node_core`。
    - `core/Cargo.toml`：`[package] name`。
