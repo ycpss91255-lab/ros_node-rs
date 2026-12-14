@@ -11,7 +11,7 @@ setup_file() {
 setup() {
   load test_helper
   load node_helper
-  node_setup 220
+  node_setup 222
   NODE_BIN="${NODE_WS}/install/${PKG}/lib/${PKG}/ros_node"
   export ROS_NODE_READY_DIR="${BATS_TEST_TMPDIR}/ready"
   mkdir -p "${ROS_NODE_READY_DIR}"
