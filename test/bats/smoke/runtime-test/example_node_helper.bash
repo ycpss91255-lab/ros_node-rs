@@ -8,8 +8,6 @@ rt_setup() {
   source "${RT_NAMES}"
   set +u
   # shellcheck source=/dev/null
-  source "/opt/ros/${ROS_DISTRO}/setup.bash"
-  # shellcheck source=/dev/null
   source /entrypoint.sh
   set +u
   export ROS_LOCALHOST_ONLY=1
