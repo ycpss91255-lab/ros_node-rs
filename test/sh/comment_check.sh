@@ -158,7 +158,16 @@ check_sh() {
 		found = 1
 	}
 	function wordstart(s, i) {
-		return i == 1 || index(meta, substr(s, i - 1, 1)) > 0
+		return i == 1 || (index(meta, substr(s, i - 1, 1)) > 0 && esc != i - 1)
+	}
+	function push(ns) {
+		sp++
+		sst[sp] = st; sdepth[sp] = depth; sopen[sp] = opener; sclose[sp] = closer
+		st = ns
+	}
+	function pop() {
+		st = sst[sp]; depth = sdepth[sp]; opener = sopen[sp]; closer = sclose[sp]
+		sp--
 	}
 	function heredoc(s, i, n,    j, strip, d, c, quote) {
 		j = i + 2
@@ -188,7 +197,7 @@ check_sh() {
 		}
 		return j
 	}
-	BEGIN { meta = " \t;&|()<>"; st = "code"; depth = 0; nh = 0; hi = 0; found = 0 }
+	BEGIN { meta = " \t;&|()<>"; st = "code"; sp = 0; depth = 0; nh = 0; hi = 0; found = 0 }
 	{
 		s = $0
 		n = length(s)
@@ -203,39 +212,46 @@ check_sh() {
 		}
 		if (FNR == 1 && substr(s, 1, 2) == "#!") next
 		i = 1
+		esc = 0
 		while (i <= n) {
 			c = substr(s, i, 1)
 			if (st == "sq") {
-				if (c == q) st = "code"
+				if (c == q) pop()
 				i++
 				continue
 			}
 			if (st == "dsq" || st == "dq") {
 				if (c == "\\") { i += 2; continue }
-				if ((st == "dsq" && c == q) || (st == "dq" && c == "\"")) st = "code"
+				if (st == "dq" && c == "$" && substr(s, i + 1, 1) == "(" && substr(s, i + 2, 1) != "(") {
+					push("cmd"); opener = "("; closer = ")"; depth = 1; i += 2
+					continue
+				}
+				if ((st == "dsq" && c == q) || (st == "dq" && c == "\"")) pop()
 				i++
 				continue
 			}
 			if (st == "param" || st == "arith") {
 				if (c == "\\") { i += 2; continue }
+				if (st == "param" && c == q) { push("sq"); i++; continue }
+				if (st == "param" && c == "\"") { push("dq"); i++; continue }
 				if (c == opener) depth++
 				else if (c == closer) {
 					depth--
-					if (depth == 0) st = "code"
+					if (depth == 0) pop()
 				}
 				i++
 				continue
 			}
-			if (c == "\\") { i += 2; continue }
-			if (c == q) { st = "sq"; i++; continue }
-			if (c == "\"") { st = "dq"; i++; continue }
-			if (c == "$" && substr(s, i + 1, 1) == q) { st = "dsq"; i += 2; continue }
+			if (c == "\\") { esc = i + 1; i += 2; continue }
+			if (c == q) { push("sq"); i++; continue }
+			if (c == "\"") { push("dq"); i++; continue }
+			if (c == "$" && substr(s, i + 1, 1) == q) { push("dsq"); i += 2; continue }
 			if (c == "$" && substr(s, i + 1, 1) == "{") {
-				st = "param"; opener = "{"; closer = "}"; depth = 1; i += 2
+				push("param"); opener = "{"; closer = "}"; depth = 1; i += 2
 				continue
 			}
 			if (substr(s, i, 3) == "$((" || (substr(s, i, 2) == "((" && wordstart(s, i))) {
-				st = "arith"; opener = "("; closer = ")"; depth = 1; i++
+				push("arith"); opener = "("; closer = ")"; depth = 1; i++
 				if (c == "$") i++
 				continue
 			}
@@ -248,6 +264,11 @@ check_sh() {
 				t = substr(s, i)
 				if (t !~ /^#[ \t]*shellcheck([ \t]+[A-Za-z][A-Za-z0-9_-]*=[^ \t]*)+[ \t]*$/) report(FNR, "line comment")
 				break
+			}
+			if (st == "cmd" && c == "(") depth++
+			else if (st == "cmd" && c == ")") {
+				depth--
+				if (depth == 0) pop()
 			}
 			i++
 		}

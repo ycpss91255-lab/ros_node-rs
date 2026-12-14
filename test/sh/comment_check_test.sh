@@ -89,7 +89,8 @@ indented_comment.bats|3
 comment_in_bash.bash|1
 shellcheck_with_note.sh|2
 shellcheck_codes_with_note.bats|3
-shellcheck_prose.sh|2'
+shellcheck_prose.sh|2
+quote_in_param_expansion.sh|3'
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
@@ -149,7 +150,7 @@ run_check "$FIX/violation/line_comment.sh"
 report_lines | grep -qE '(^|/)line_comment.sh:2: .+' ||
 	fail "single sh file path: missing report for line_comment.sh:2"
 
-for f in shell_syntax.sh test_syntax.bats helper_syntax.bash shellcheck_directives.sh; do
+for f in shell_syntax.sh test_syntax.bats helper_syntax.bash shellcheck_directives.sh quoted_command_substitution.sh escaped_space.sh; do
 	[ -f "$FIX/clean/$f" ] || fail "test bug: missing clean fixture $f"
 done
 
