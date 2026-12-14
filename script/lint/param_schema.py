@@ -8,7 +8,6 @@ Exit: 0 valid, 1 schema violation (or missing schema in --repo mode),
 import glob
 import json
 import math
-import numbers
 import os
 import sys
 
@@ -44,7 +43,7 @@ def load(path, kind):
 
 
 def is_finite(instance):
-    if isinstance(instance, bool) or not isinstance(instance, numbers.Number):
+    if not isinstance(instance, float):
         return True
     return math.isfinite(instance)
 
