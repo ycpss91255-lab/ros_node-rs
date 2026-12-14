@@ -49,7 +49,7 @@ node_teardown() {
   done
   wait 2>/dev/null || true
   # `ros2 topic pub` has no --no-daemon and starts a ros2 daemon: stop it.
-  ros2 daemon stop >/dev/null 2>&1 || true
+  timeout --kill-after=5 30 ros2 daemon stop >/dev/null 2>&1 || true
 }
 
 # colcon build the build copy once per container run (the ROS package ($PKG) and what it
@@ -91,7 +91,7 @@ require_build() {
 
 # share/$PKG of the colcon install.
 share_dir() {
-  ros2 pkg prefix --share "${PKG}" 2>/dev/null
+  timeout --kill-after=5 60 ros2 pkg prefix --share "${PKG}" 2>/dev/null
 }
 
 # Installed repo param file (fails if missing).
