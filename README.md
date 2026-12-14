@@ -224,8 +224,10 @@ repositories:
   pipeline_scheduler:
     type: git
     url: https://github.com/ycpss91255-lab/pipeline_scheduler.git
-    version: v0.1.1
+    version: v0.2.0-rc2
 ```
+
+pipeline_scheduler 的訊息 0.2 版不能和 0.1.x 混用：排程器與所有步驟 node 要用同一版。
 
 ```text
 # interfaces.packages

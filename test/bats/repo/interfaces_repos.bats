@@ -65,21 +65,28 @@ example_version() {
 # per line. A repo like pipeline_scheduler holds more than its msgs
 # package, so only the listed packages (and their dependencies) are built.
 
-@test "the template's interfaces.repos example also pins pipeline_scheduler, to tag v0.1.1" {
+@test "the template's interfaces.repos example also pins pipeline_scheduler, to tag v0.2.0-rc2" {
   [ -f "${RS_SRC}/interfaces.repos" ]
   repos_example
   run example_version pipeline_scheduler
   echo "pipeline_scheduler version: ${output}"
-  [ "${output}" = "v0.1.1" ]
+  [ "${output}" = "v0.2.0-rc2" ]
 }
 
-@test "README interface packages section shows pipeline_scheduler at v0.1.1, vision_interfaces at v0.1.0" {
+@test "README interface packages section shows pipeline_scheduler at v0.2.0-rc2, vision_interfaces at v0.1.0" {
   run readme_interfaces_section
   echo "${output}"
   grep -q 'pipeline_scheduler' <<<"${output}"
-  grep -q 'v0\.1\.1' <<<"${output}"
+  grep -q 'v0\.2\.0-rc2' <<<"${output}"
+  ! grep -q 'v0\.1\.1' <<<"${output}"
   grep -q 'vision_interfaces' <<<"${output}"
   grep -q 'v0\.1\.0' <<<"${output}"
+}
+
+@test "README interface packages section warns that 0.2 messages do not mix with 0.1.x" {
+  run readme_interfaces_section
+  echo "${output}"
+  grep -q '0\.1\.x' <<<"${output}"
 }
 
 @test "interfaces.packages exists at the repo root" {
