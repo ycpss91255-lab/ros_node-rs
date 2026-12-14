@@ -87,13 +87,18 @@ wait_group_gone() {
   [ ! -e "${READY_FILE}" ] || { echo "ready file left: $(cat "${READY_FILE}")"; false; }
 }
 
-@test "ros2 launch, SIGINT to the process group: the node exits 0 in the launch log, the group is gone within 5 s" {
+@test "ros2 launch, Ctrl-C (SIGINT to ros2 launch and the node): the node exits 0 in the launch log, the group is gone within 5 s" {
   require_build
   export ROS_LOG_DIR="${BATS_TEST_TMPDIR}/roslog"
   start_launch
   wait_ready_file
-  local pgid="${NODE_PID}" gone=0 launch_log
-  kill -INT -- "-${pgid}"
+  local pgid="${NODE_PID}" gone=0 launch_log launch_pid node_pid
+  launch_pid="$(pgrep -P "${pgid}" | head -n 1)"
+  node_pid="$(node_proc_pid)"
+  [ -n "${launch_pid}" ] && [ -n "${node_pid}" ]
+  [ "$(ps -o args= -p "${launch_pid}" | grep -c 'ros2 launch')" -eq 1 ] || { echo "pid ${launch_pid} is $(ps -o args= -p "${launch_pid}")"; false; }
+  [ "$(ps -o comm= -p "${node_pid}")" = ros_node ] || { echo "pid ${node_pid} is $(ps -o args= -p "${node_pid}")"; false; }
+  kill -INT "${launch_pid}" "${node_pid}"
   wait_group_gone "${pgid}" 5 || gone=$?
   [ "${gone}" -eq 0 ] || kill -KILL -- "-${pgid}" 2>/dev/null || true
   wait "${pgid}" 2>/dev/null || true
