@@ -28,6 +28,14 @@ repo_source_hashes() {
   [ "${output}" = "0" ] || { rs_build_log "${RUNTIME_TEST_TAG}" | tail -80; false; }
 }
 
+@test "runtime image's ENTRYPOINT sets up the ROS package: docker run <image> ros2 pkg executables lists ros_node and node_ready" {
+  run timeout --kill-after=10 120 docker run --rm "${RUNTIME_TAG}" ros2 pkg executables "${PKG}"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  grep -qx "${PKG} ros_node" <<<"${output}"
+  grep -qx "${PKG} node_ready" <<<"${output}"
+}
+
 @test "runtime image has no cargo, rustc or rustup, and no Rust toolchain directories" {
   # shellcheck disable=SC2016
   run rs_in "${RUNTIME_TAG}" -- '
