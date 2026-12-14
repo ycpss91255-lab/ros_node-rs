@@ -232,6 +232,8 @@ check_sh() {
 			}
 			if (st == "param" || st == "arith") {
 				if (c == "\\") { i += 2; continue }
+				if (st == "param" && c == q) { push("sq"); i++; continue }
+				if (st == "param" && c == "\"") { push("dq"); i++; continue }
 				if (c == opener) depth++
 				else if (c == closer) {
 					depth--
