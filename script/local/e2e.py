@@ -1,0 +1,79 @@
+import os
+import re
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+import rclpy
+import yaml
+from std_msgs.msg import String
+
+EXAMPLE = Path("/tmp/example")
+READY = Path("/tmp/ros_node_ready/ros_node")
+
+
+def exchange():
+    rclpy.init()
+    node = rclpy.create_node("e2e")
+    received = []
+    sub = node.create_subscription(String, "/ros_node/output/out", received.append, 10)
+    pub = node.create_publisher(String, "/ros_node/input/in", 10)
+    deadline = time.monotonic() + 30
+    while not (pub.get_subscription_count() and node.count_publishers(sub.topic_name)):
+        if time.monotonic() >= deadline:
+            rclpy.shutdown()
+            return None
+        time.sleep(0.1)
+    pub.publish(String(**yaml.safe_load((EXAMPLE / "input.yaml").read_text())))
+    while not received and time.monotonic() < deadline:
+        rclpy.spin_once(node, timeout_sec=0.2)
+    rclpy.shutdown()
+    return received[0].data if received else None
+
+
+def run():
+    expected = yaml.safe_load((EXAMPLE / "expected.yaml").read_text())
+    expected["output"] = os.getenv("E2E_EXPECTED_OUTPUT", expected["output"])
+    launch = subprocess.Popen(
+        ["timeout", "--kill-after=5", "90", "ros2", "launch", "node_ros",
+         "ros_node.launch.xml", f"deploy_param_file:={EXAMPLE}/deploy.param.yaml"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    ready = None
+    output = None
+    try:
+        deadline = time.monotonic() + 30
+        while launch.poll() is None and time.monotonic() < deadline:
+            ready = subprocess.run(
+                ["/opt/app/install/node_ros/lib/node_ros/node_ready", "/ros_node"],
+                timeout=5, stderr=subprocess.DEVNULL,
+            ).returncode
+            if ready == 0:
+                output = exchange()
+                break
+            time.sleep(0.2)
+    finally:
+        launch.send_signal(signal.SIGINT)
+        log, _ = launch.communicate()
+
+    failure = re.search(r"process has died .*exit code (-?\d+)", log)
+    node_exit = int(failure[1]) if failure else None
+    if re.search(r"\[ros_node-\d+\]: process has finished cleanly", log):
+        node_exit = 0
+    actual = {
+        "node_ready": ready,
+        "output": output,
+        "node_exit": node_exit,
+        "ready_file_removed": not READY.exists(),
+    }
+    for key, value in actual.items():
+        print(f"{key}：{value!r}／{expected[key]!r}／完全相同")
+    if launch.returncode != 0 or actual != expected:
+        print(log, end="")
+        return False
+    return True
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if run() else 1)
