@@ -40,7 +40,7 @@ def run():
     expected = yaml.safe_load((EXAMPLE / "expected.yaml").read_text())
     expected["output"] = os.getenv("E2E_EXPECTED_OUTPUT", expected["output"])
     launch = subprocess.Popen(
-        ["timeout", "--kill-after=5", "90", "ros2", "launch", PKG,
+        ["timeout", "--foreground", "--kill-after=5", "90", "ros2", "launch", PKG,
          f"{NODE}.launch.xml", f"deploy_param_file:={EXAMPLE}/deploy.param.yaml"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
