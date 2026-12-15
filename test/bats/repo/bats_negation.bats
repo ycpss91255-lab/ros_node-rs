@@ -8,35 +8,35 @@ ineffective_negations() {
   cd "$1" || return 1
   find test -type f -name '*.bats' | sort |
     xargs awk '
-      FNR == 1 { intest = 0; cont = 0; hd = ""; pend = "" }
-      hd != "" {
-        l = $0
-        if (hddash) sub(/^\t+/, "", l)
-        if (l == hd) hd = ""
+      FNR == 1 { intest = 0; joining = 0; heredoc = ""; pending = "" }
+      heredoc != "" {
+        body = $0
+        if (strip_tabs) sub(/^\t+/, "", body)
+        if (body == heredoc) heredoc = ""
         next
       }
       {
-        if (!cont) { cmd = ""; start = FNR }
-        cmd = cmd " " $0
-        if ($0 ~ /\\$/) { cont = 1; next }
-        cont = 0
-        c = cmd
-        sub(/^[[:space:]]+/, "", c)
-        sub(/[[:space:]]+$/, "", c)
-        if (match(c, /<<-?[[:space:]]*['\''"]?[A-Za-z_][A-Za-z0-9_]*/) && substr(c, RSTART - 1, 1) != "<") {
-          w = substr(c, RSTART, RLENGTH)
-          hddash = (substr(w, 3, 1) == "-")
-          sub(/^<<-?[[:space:]]*['\''"]?/, "", w)
-          hd = w
+        if (!joining) { joined = ""; start = FNR }
+        joined = joined " " $0
+        if ($0 ~ /\\$/) { joining = 1; next }
+        joining = 0
+        line = joined
+        sub(/^[[:space:]]+/, "", line)
+        sub(/[[:space:]]+$/, "", line)
+        if (match(line, /<<-?[[:space:]]*['\''"]?[A-Za-z_][A-Za-z0-9_]*/) && substr(line, RSTART - 1, 1) != "<") {
+          word = substr(line, RSTART, RLENGTH)
+          strip_tabs = (substr(word, 3, 1) == "-")
+          sub(/^<<-?[[:space:]]*['\''"]?/, "", word)
+          heredoc = word
         }
         if (!intest) {
-          if (c ~ /^@test[[:space:]].*\{$/) { intest = 1; pend = "" }
+          if (line ~ /^@test[[:space:]].*\{$/) { intest = 1; pending = "" }
           next
         }
-        if (c == "}" && $0 ~ /^}/) { intest = 0; pend = ""; next }
-        if (c == "" || c ~ /^#/) next
-        if (pend != "") { print pend; pend = "" }
-        if (c ~ /^![[:space:]]/ && c !~ /\|\|/) pend = FILENAME ":" start ": " c
+        if (line == "}" && $0 ~ /^}/) { intest = 0; pending = ""; next }
+        if (line == "" || line ~ /^#/) next
+        if (pending != "") { print pending; pending = "" }
+        if (line ~ /^![[:space:]]/ && line !~ /\|\|/) pending = FILENAME ":" start ": " line
       }
     '
 }
