@@ -9,16 +9,18 @@ import rclpy
 import yaml
 from std_msgs.msg import String
 
+PKG = os.environ["PKG"]
+NODE = "ros_node"
 EXAMPLE = Path("/tmp/example")
-READY = Path("/tmp/ros_node_ready/ros_node")
+READY = Path("/tmp/ros_node_ready") / NODE
 
 
 def exchange():
     rclpy.init()
     node = rclpy.create_node("e2e")
     received = []
-    sub = node.create_subscription(String, "/ros_node/output/out", received.append, 10)
-    pub = node.create_publisher(String, "/ros_node/input/in", 10)
+    sub = node.create_subscription(String, f"/{NODE}/output/out", received.append, 10)
+    pub = node.create_publisher(String, f"/{NODE}/input/in", 10)
     deadline = time.monotonic() + 30
     while not (pub.get_subscription_count() and node.count_publishers(sub.topic_name)):
         if time.monotonic() >= deadline:
@@ -36,8 +38,8 @@ def run():
     expected = yaml.safe_load((EXAMPLE / "expected.yaml").read_text())
     expected["output"] = os.getenv("E2E_EXPECTED_OUTPUT", expected["output"])
     launch = subprocess.Popen(
-        ["timeout", "--kill-after=5", "90", "ros2", "launch", "node_ros",
-         "ros_node.launch.xml", f"deploy_param_file:={EXAMPLE}/deploy.param.yaml"],
+        ["timeout", "--kill-after=5", "90", "ros2", "launch", PKG,
+         f"{NODE}.launch.xml", f"deploy_param_file:={EXAMPLE}/deploy.param.yaml"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     ready = None
@@ -46,7 +48,7 @@ def run():
         deadline = time.monotonic() + 30
         while launch.poll() is None and time.monotonic() < deadline:
             ready = subprocess.run(
-                ["/opt/app/install/node_ros/lib/node_ros/node_ready", "/ros_node"],
+                [f"/opt/app/install/{PKG}/lib/{PKG}/node_ready", f"/{NODE}"],
                 timeout=5, stderr=subprocess.DEVNULL,
             ).returncode
             if ready == 0:
@@ -59,7 +61,7 @@ def run():
 
     failure = re.search(r"process has died .*exit code (-?\d+)", log)
     node_exit = int(failure[1]) if failure else None
-    if re.search(r"\[ros_node-\d+\]: process has finished cleanly", log):
+    if re.search(rf"\[{NODE}-\d+\]: process has finished cleanly", log):
         node_exit = 0
     actual = {
         "node_ready": ready,
