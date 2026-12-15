@@ -30,7 +30,7 @@ doc/       doc/node-spec.md 等文件
 |---|---|
 | `just build` | 建 devel 映像，在容器裡 `cargo build`（輸出在 `target/`） |
 | `just test` | 建 devel-test 映像，跑 `test/bats/` 的 unit、repo、image 三組測試，含 `cargo test --workspace` |
-| `just e2e` | 建 runtime 映像，以 launch 載入 `example/` 的部署參數，等 node 就緒後收發一筆範例訊息，送 SIGINT 並檢查正常結束與就緒檔清除。逐項比對後，最後一行為 `E2E PASS` 或 `E2E FAIL` |
+| `just e2e` | 建 runtime 映像，以 launch 載入 `example/` 的部署參數，等 node 就緒後收發一筆範例訊息，送 SIGINT，檢查 node 與 `ros2 launch` 都以 0 結束（`node_exit`、`launch_exit`），就緒檔在就緒時存在、結束後已移除。逐項比對後，最後一行為 `E2E PASS` 或 `E2E FAIL` |
 | `just lint` | 在 devel 映像裡跑 `cargo fmt --check` 和 `cargo clippy`（警告視為錯誤） |
 | `just docker run` | 進入 devel 容器的互動 shell |
 
