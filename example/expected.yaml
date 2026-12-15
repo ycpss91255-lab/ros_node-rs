@@ -1,4 +1,5 @@
 node_ready: 0
 output: "deployed: sample"
 node_exit: 0
+launch_exit: 0
 ready_file_removed: true

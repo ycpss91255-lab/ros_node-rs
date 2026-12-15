@@ -71,11 +71,12 @@ def run():
         "node_ready": ready,
         "output": output,
         "node_exit": node_exit,
+        "launch_exit": launch.returncode,
         "ready_file_removed": ready_file_seen and not READY.exists(),
     }
     for key, value in actual.items():
         print(f"{key}：{value!r}／{expected[key]!r}／完全相同")
-    if launch.returncode != 0 or actual != expected:
+    if actual != expected:
         print(log, end="")
         return False
     return True
