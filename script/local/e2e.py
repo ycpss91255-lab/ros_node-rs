@@ -14,15 +14,15 @@ NODE = "ros_node"
 EXAMPLE = Path("/tmp/example")
 NODE_FULL_NAME = f"/{NODE}"
 READY_DIR = Path(os.getenv("ROS_NODE_READY_DIR") or "/tmp/ros_node_ready")
-READY = READY_DIR / NODE_FULL_NAME.lstrip("/").replace("/", ".")
+READY = READY_DIR / NODE_FULL_NAME.removeprefix("/").replace("/", ".")
 
 
 def exchange():
     rclpy.init()
     node = rclpy.create_node("e2e")
     received = []
-    sub = node.create_subscription(String, f"/{NODE}/output/out", received.append, 10)
-    pub = node.create_publisher(String, f"/{NODE}/input/in", 10)
+    sub = node.create_subscription(String, f"{NODE_FULL_NAME}/output/out", received.append, 10)
+    pub = node.create_publisher(String, f"{NODE_FULL_NAME}/input/in", 10)
     deadline = time.monotonic() + 30
     while not (pub.get_subscription_count() and node.count_publishers(sub.topic_name)):
         if time.monotonic() >= deadline:
