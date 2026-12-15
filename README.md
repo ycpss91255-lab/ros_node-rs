@@ -200,7 +200,8 @@ rclrs 不裝 signal handler，沒有處理時 SIGINT／SIGTERM 的預設動作�
      ln -s ../../../config/<node>.param.yaml ros/share/config/<node>.param.yaml
      ```
      舊的 `ros/share/config/ros_node.param.yaml` 要刪掉。
-5. 把 `core/` 的範例處理（`Prefixer`）換成你的核心邏輯，參數和 port 照 [doc/node-spec.md](doc/node-spec.md) 加進參數檔與 schema。
+   - `script/local/e2e.py` 的 `NODE`（`just e2e` 的套件名稱取自 `test/package_names.sh`，不用另外改）。
+5. 把 `core/` 的範例處理（`Prefixer`）換成你的核心邏輯，參數和 port 照 [doc/node-spec.md](doc/node-spec.md) 加進參數檔與 schema。`just e2e` 用的 `example/`（輸入、部署參數、預期值）和 `script/local/e2e.py` 裡的 topic 與訊息型別一併改成你的。
 6. `test/` 裡的測試是針對範例 node 和 repo 名稱寫的：照 TDD 先把測試改成新的名稱和行為，再改程式，最後 `just test`、`just lint` 都要通過。
 
 ## 共用映像
