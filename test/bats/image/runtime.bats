@@ -87,3 +87,28 @@ smoke_rejects_missing_lib() {
 @test "runtime-test: node-ldd smoke check rejects a missing executable dependency and names it" {
   smoke_rejects_missing_lib node-ldd librcl_action.so
 }
+
+run_node_ldd_with_fixture() {
+  local fixture="$1"
+  [ "$(rs_build_status "${RUNTIME_TEST_TAG}")" = 0 ]
+  run rs_in "${RUNTIME_TEST_TAG}" -- "
+    set -e
+    cd /opt/app/install/${PKG}/lib/${PKG}
+    ${fixture}
+    exec bats --tap --filter node-ldd /smoke_test/"
+  echo "Smoke exit=${status}"
+  echo "${output}"
+}
+
+@test "runtime-test: node-ldd names the executable and missing symbol version even when ldd succeeds" {
+  run_node_ldd_with_fixture '
+    export LC_ALL=C
+    sed "s/GLIBC_2[.]34/GLIBC_2.99/g" ros_node > newer_glibc
+    chmod +x newer_glibc
+    ldd ./newer_glibc > /tmp/ldd.log 2>&1
+    grep -q "GLIBC_2[.]99.*not found" /tmp/ldd.log'
+  [ "${status}" -eq 1 ]
+  grep -E '^not ok [0-9]+ .*node-ldd' <<<"${output}"
+  grep -F 'newer_glibc' <<<"${output}"
+  grep -F 'GLIBC_2.99' <<<"${output}"
+}
