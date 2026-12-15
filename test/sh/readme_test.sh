@@ -150,7 +150,6 @@ fi
 if printf '%s\n' "$shutdown" | grep -qF '不再做任何事'; then
 	fail "shutdown still says later signals do nothing"
 fi
-# one_sentence <regex>...: one sentence of the section matches all of them, in any order.
 one_sentence() {
 	hits=$shutdown
 	for re in "$@"; do
