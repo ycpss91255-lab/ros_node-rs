@@ -55,7 +55,7 @@ pub fn halt_on_signals(commands: Arc<ExecutorCommands>) -> io::Result<()> {
                 if n == 1 {
                     let executor = Arc::clone(&commands);
                     drop(commands.run(async move { executor.halt_spinning() }));
-                    return;
+                    continue;
                 }
                 if n < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                     continue;
