@@ -95,6 +95,8 @@ docker run --rm <image> ros2 launch node_ros ros_node.launch.xml
 
 `runtime-test` stage 建在 `runtime` 上，在映像裡跑 `test/bats/smoke/runtime-test/` 的煙霧測試（`ros2 run` 與 `ros2 launch` 啟動範例 node 並等到就緒），測試失敗時建置就失敗。CI 的 build-worker 依 Dockerfile 有沒有這兩個 stage 決定要不要建，本 repo 兩者都建；runtime 映像目前不發布。
 
+`runtime-test` 也會檢查 `ros-env` 編入的每個介面套件，在 runtime 映像裡都有 `lib<pkg>__rosidl_typesupport_c.so`。`ros-env` 編入的是 `builder` 裡所有帶 Rust 綁定的介面套件，不只 node 用到的。`interfaces.repos` 建出的套件隨 `/opt/interfaces/install` 帶進 runtime；apt 安裝、而 `RUNTIME_IMAGE` 沒有的套件，要在 `runtime` stage 的 `apt-get install` 加上 `ros-${ROS_DISTRO}-<pkg>`（套件名的 `_` 換成 `-`），否則建置失敗並列出缺少的函式庫。
+
 `RUNTIME_IMAGE` 必須和 `BASE_IMAGE` 是同一個 ROS 版本（`BASE_IMAGE=ros:<distro>-ros-base` 對應 `RUNTIME_IMAGE=ros:<distro>-ros-core`）：install 是用 `BASE_IMAGE` 的 ROS 建的。換 ROS 版本時 `RUNTIME_IMAGE` 和 `BASE_IMAGE` 要一起改，`setup.toml` 的 `[[build.args]]` 和 `.github/workflows/main.yaml` 的 `build_args` 都要改。
 
 ## 核心與 node_ros 模組
