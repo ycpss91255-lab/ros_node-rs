@@ -6,17 +6,15 @@ setup() {
 }
 
 @test "runtime: node-ldd resolves every package executable's shared libraries" {
-  local exe missing lib found=0 failed=0
+  local exe missing found=0 failed=0
   shopt -s globstar dotglob
   for exe in /opt/app/install/**/lib/"${PKG}"/**/*; do
     [[ -f "${exe}" && -x "${exe}" ]] || continue
     found=1
     run ldd "${exe}"
-    missing="$(awk '/=> not found/ {print $1}' <<<"${output}")"
+    missing="$(awk -v exe="${exe}" '/=> not found/ {print exe ": " $1}' <<<"${output}")"
     if [[ -n "${missing}" ]]; then
-      while read -r lib; do
-        echo "${exe}: ${lib}"
-      done <<<"${missing}"
+      echo "${missing}"
       failed=1
     elif [[ "${status}" -ne 0 ]]; then
       echo "${exe}: ${output}"
