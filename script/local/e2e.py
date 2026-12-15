@@ -12,7 +12,9 @@ from std_msgs.msg import String
 PKG = os.environ["PKG"]
 NODE = "ros_node"
 EXAMPLE = Path("/tmp/example")
-READY = Path("/tmp/ros_node_ready") / NODE
+NODE_FULL_NAME = f"/{NODE}"
+READY_DIR = Path(os.getenv("ROS_NODE_READY_DIR") or "/tmp/ros_node_ready")
+READY = READY_DIR / NODE_FULL_NAME.lstrip("/").replace("/", ".")
 
 
 def exchange():
@@ -43,15 +45,17 @@ def run():
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     ready = None
+    ready_file_seen = False
     output = None
     try:
         deadline = time.monotonic() + 30
         while launch.poll() is None and time.monotonic() < deadline:
             ready = subprocess.run(
-                [f"/opt/app/install/{PKG}/lib/{PKG}/node_ready", f"/{NODE}"],
+                [f"/opt/app/install/{PKG}/lib/{PKG}/node_ready", NODE_FULL_NAME],
                 timeout=5, stderr=subprocess.DEVNULL,
             ).returncode
             if ready == 0:
+                ready_file_seen = READY.is_file()
                 output = exchange()
                 break
             time.sleep(0.2)
@@ -67,7 +71,7 @@ def run():
         "node_ready": ready,
         "output": output,
         "node_exit": node_exit,
-        "ready_file_removed": not READY.exists(),
+        "ready_file_removed": ready_file_seen and not READY.exists(),
     }
     for key, value in actual.items():
         print(f"{key}：{value!r}／{expected[key]!r}／完全相同")
