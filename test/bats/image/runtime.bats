@@ -129,4 +129,5 @@ run_node_ldd_with_script() {
   run_node_ldd_with_script 'mv ./* /tmp/'
   [ "${status}" -eq 1 ]
   grep -E '^not ok [0-9]+ .*node-ldd' <<<"${output}"
+  grep -F "no ELF executables under lib/${PKG}" <<<"${output}"
 }
