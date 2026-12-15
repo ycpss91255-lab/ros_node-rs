@@ -137,7 +137,7 @@ for old in '~/input/data' '~/output/data' 'topics.input.data' 'topics.output.dat
 	fi
 done
 
-shutdown=$(section '核心與 node_ros 模組' |
+shutdown=$(section "核心與 ${PKG} 模組" |
 	awk '/^### / { active = ($0 == "### shutdown"); next } active' |
 	tr -d '[:space:]`' | sed 's/。/\n/g')
 
