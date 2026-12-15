@@ -157,7 +157,11 @@ readiness.finish()?;
 
 ### shutdown
 
-rclrs 不裝 signal handler，沒有處理時 SIGINT／SIGTERM 的預設動作會在 `spin` 回傳前就結束 process，之後的步驟（例如刪就緒檔）都不會執行。`shutdown::halt_on_signals(executor.commands().clone())` 在 spin 前呼叫一次：SIGINT 或 SIGTERM 讓 executor 停止 spin，`spin` 正常回傳；在 spin 開始前或兩次 spin 之間收到的訊號會保留，下一次 spin 立刻回傳。每個 handler 觸發後就重設（`SA_RESETHAND`），同一種 signal 再來一次就走預設動作，卡住的 node 還是能中斷；SIGINT 之後的 SIGTERM（或反過來）仍會被接住，但不再做任何事。
+rclrs 不裝 signal handler。要讓 `spin` 在收到 SIGINT 或 SIGTERM 時正常回傳，讓 node 接著清理資源（例如刪除就緒檔），在第一次 `spin` 前呼叫一次 `shutdown::halt_on_signals(executor.commands().clone())`。
+
+handler 設定 `SA_RESTART`，觸發後不重設。每次收到 SIGINT 或 SIGTERM，handler 都會寫一個 byte 到 pipe。讀取執行緒每讀到一個 byte，就用 `ExecutorCommands::run` 排入 `halt_spinning`，然後繼續等下一個訊號。在 `spin` 開始前或兩次 `spin` 之間收到的訊號會保留，下一次 `spin` 立刻回傳。
+
+關閉途中再收到 SIGINT 或 SIGTERM，仍會排入 `halt_spinning`，不會走預設動作。node 卡住時要用 SIGKILL 結束。
 
 ### node_ready
 
