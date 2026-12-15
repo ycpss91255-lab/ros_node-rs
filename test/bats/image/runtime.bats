@@ -112,3 +112,22 @@ run_node_ldd_with_fixture() {
   grep -F 'newer_glibc' <<<"${output}"
   grep -F 'GLIBC_2.99' <<<"${output}"
 }
+
+run_node_ldd_with_script() {
+  run_node_ldd_with_fixture "
+    ${1:-}
+    printf '%s\\n' '#!/bin/sh' 'exit 0' > helper.sh
+    chmod +x helper.sh"
+}
+
+@test "runtime-test: node-ldd skips an executable shell script alongside ELF executables" {
+  run_node_ldd_with_script
+  [ "${status}" -eq 0 ]
+  grep -E '^ok [0-9]+ .*node-ldd' <<<"${output}"
+}
+
+@test "runtime-test: node-ldd rejects a package with only an executable shell script" {
+  run_node_ldd_with_script 'mv ./* /tmp/'
+  [ "${status}" -eq 1 ]
+  grep -E '^not ok [0-9]+ .*node-ldd' <<<"${output}"
+}
