@@ -87,6 +87,7 @@ EOF
 }
 
 %test "f" {
+  run ! grep -q a f
   ! grep -q a f
   # trailing comment
 }
@@ -104,4 +105,27 @@ BATS
   grep -q '^test/sample.bats:3: ' <<<"${output}"
   grep -q '^test/sample.bats:18: ' <<<"${output}"
   grep -q '^test/sample.bats:29: ' <<<"${output}"
+}
+
+@test "the scanner reports a bare ! when || appears only in quotes or a comment" {
+  local root="${BATS_TEST_TMPDIR}/scan"
+  mkdir -p "${root}/test"
+  cat >"${root}/test/sample.bats" <<'BATS'
+%test "quoted" {
+  ! grep -Fq '||' <<<'||'
+  true
+}
+
+%test "comment" {
+  ! grep -q bad <<<"bad" # || false
+  true
+}
+BATS
+  sed -i 's/^%test /@test /' "${root}/test/sample.bats"
+  run ineffective_negations "${root}"
+  [ "${status}" -eq 0 ]
+  diff -u - <(echo "${output}") <<'EXPECTED'
+test/sample.bats:2: ! grep -Fq '||' <<<'||'
+test/sample.bats:7: ! grep -q bad <<<"bad" # || false
+EXPECTED
 }
