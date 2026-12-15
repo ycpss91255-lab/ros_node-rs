@@ -67,28 +67,23 @@ repo_source_hashes() {
   [ -z "${output}" ]
 }
 
-@test "runtime-test: ros-env smoke check rejects a missing C library and names it" {
-  local lib=libstd_msgs__rosidl_typesupport_c.so
+smoke_rejects_missing_lib() {
+  local check="$1" lib="$2"
   [ "$(rs_build_status "${RUNTIME_TEST_TAG}")" = 0 ]
   run rs_in "${RUNTIME_TEST_TAG}" -- "
     rm \"/opt/ros/\${ROS_DISTRO}/lib/${lib}\" || exit 2
-    exec bats --tap --filter ros-env /smoke_test/"
+    exec bats --tap --filter ${check} /smoke_test/"
   echo "Removed ${lib} from the disposable container. Smoke exit=${status}"
   echo "${output}"
   [ "${status}" -eq 1 ]
-  grep -E '^not ok [0-9]+ .*ros-env' <<<"${output}"
+  grep -E "^not ok [0-9]+ .*${check}" <<<"${output}"
   grep -F "${lib}" <<<"${output}"
 }
 
+@test "runtime-test: ros-env smoke check rejects a missing C library and names it" {
+  smoke_rejects_missing_lib ros-env libstd_msgs__rosidl_typesupport_c.so
+}
+
 @test "runtime-test: node-ldd smoke check rejects a missing executable dependency and names it" {
-  local lib=librcl_action.so
-  [ "$(rs_build_status "${RUNTIME_TEST_TAG}")" = 0 ]
-  run rs_in "${RUNTIME_TEST_TAG}" -- "
-    rm \"/opt/ros/\${ROS_DISTRO}/lib/${lib}\" || exit 2
-    exec bats --tap --filter 'ros-env|node-ldd' /smoke_test/"
-  echo "Removed ${lib} from the disposable container. Smoke exit=${status}"
-  echo "${output}"
-  [ "${status}" -eq 1 ]
-  grep -E '^not ok [0-9]+ .*node-ldd' <<<"${output}"
-  grep -F "${lib}" <<<"${output}"
+  smoke_rejects_missing_lib node-ldd librcl_action.so
 }
