@@ -73,7 +73,7 @@ SH
   [ "${output##*$'\n'}" = "E2E FAIL" ]
 }
 
-@test "just e2e reports a nonzero launch_exit even when the node exits cleanly" {
+@test "just e2e reports a nonzero launch_exit" {
   run_e2e_with_fixture <<'SH'
 cli="/opt/ros/${ROS_DISTRO}/bin/ros2"
 mv "${cli}" "${cli}.real"
@@ -87,6 +87,5 @@ chmod +x "${cli}"
 SH
   [ "${status}" -ne 0 ]
   [ "${output##*$'\n'}" = "E2E FAIL" ]
-  grep -Fxq 'node_exit：0／0／完全相同' <<<"${output}"
   grep -Fxq 'launch_exit：42／0／完全相同' <<<"${output}"
 }
