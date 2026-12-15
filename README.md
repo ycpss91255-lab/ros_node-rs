@@ -97,6 +97,8 @@ docker run --rm <image> ros2 launch node_ros ros_node.launch.xml
 
 `runtime-test` 也會檢查 `ros-env` 編入的每個介面套件，在 runtime 映像裡都有 `lib<pkg>__rosidl_typesupport_c.so`。`ros-env` 編入的是 `builder` 裡所有帶 Rust 綁定的介面套件，不只 node 用到的。`interfaces.repos` 建出的套件隨 `/opt/interfaces/install` 帶進 runtime；apt 安裝、而 `RUNTIME_IMAGE` 沒有的套件，要在 `runtime` stage 的 `apt-get install` 加上 `ros-${ROS_DISTRO}-<pkg>`（套件名的 `_` 換成 `-`），否則建置失敗並列出缺少的函式庫。
 
+`runtime-test` 也會對 `/opt/app/install` 裡本 repo 套件 `lib/<PKG>/` 下的每個 ELF 執行檔跑 `ldd`（依檔頭判斷，腳本等非 ELF 檔案略過）。缺函式庫或所需的符號版本時建置失敗，並列出執行檔與缺少的函式庫或版本；找不到任何 ELF 執行檔時也會失敗。
+
 `RUNTIME_IMAGE` 必須和 `BASE_IMAGE` 是同一個 ROS 版本（`BASE_IMAGE=ros:<distro>-ros-base` 對應 `RUNTIME_IMAGE=ros:<distro>-ros-core`）：install 是用 `BASE_IMAGE` 的 ROS 建的。換 ROS 版本時 `RUNTIME_IMAGE` 和 `BASE_IMAGE` 要一起改，`setup.toml` 的 `[[build.args]]` 和 `.github/workflows/main.yaml` 的 `build_args` 都要改。
 
 ## 核心與 node_ros 模組
