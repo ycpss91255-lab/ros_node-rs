@@ -78,10 +78,17 @@ SH
 cli="/opt/ros/${ROS_DISTRO}/bin/ros2"
 mv "${cli}" "${cli}.real"
 cat >"${cli}" <<'CLI'
-#!/usr/bin/env bash
-trap ':' INT
-timeout --kill-after=5 --foreground 80 "$0.real" "$@"
-exit 42
+#!/usr/bin/env python3
+import signal
+import subprocess
+import sys
+
+launch = subprocess.Popen([
+    "timeout", "--kill-after=5", "--foreground", "80", sys.argv[0] + ".real", *sys.argv[1:]
+])
+signal.signal(signal.SIGINT, lambda sig, frame: launch.send_signal(sig))
+launch.wait()
+raise SystemExit(42)
 CLI
 chmod +x "${cli}"
 SH
