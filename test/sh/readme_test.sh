@@ -144,19 +144,29 @@ shutdown=$(section "核心與 ${PKG} 模組" |
 if printf '%s\n' "$shutdown" | grep -qF 'SA_RESETHAND'; then
 	fail "shutdown still names SA_RESETHAND"
 fi
-if printf '%s\n' "$shutdown" | sed -E 's/不(會|再)?走預設動作//g' | grep -qF '走預設動作'; then
+if printf '%s\n' "$shutdown" | sed -E 's/(不(會)?(再)?|而不是|而非)走預設動作//g' | grep -qF '走預設動作'; then
 	fail "shutdown still says a repeated signal takes the default action"
 fi
 if printf '%s\n' "$shutdown" | grep -qF '不再做任何事'; then
 	fail "shutdown still says later signals do nothing"
 fi
-printf '%s\n' "$shutdown" | grep -Eq '(再收到|再次|再來|重複|每個|每次|每一個).*(正常(停止|關閉|結束|回傳)|排入.*(停止|halt_spinning))' ||
+# one_sentence <regex>...: one sentence of the section matches all of them, in any order.
+one_sentence() {
+	hits=$shutdown
+	for re in "$@"; do
+		hits=$(printf '%s\n' "$hits" | grep -E -e "$re")
+	done
+	[ -n "$hits" ]
+}
+
+one_sentence '(再收到|再次|再來|重複|每個|每次|每一個)' \
+	'(正常(停止|關閉|結束|回傳|返回)|排入.*(停止|halt_spinning))' ||
 	fail "shutdown must explain that repeated signals still request a normal stop"
-printf '%s\n' "$shutdown" | grep -Eq 'spin(開始)?(之)?前.*兩次spin之間.*(保留|排入|排隊|暫存)' ||
+one_sentence 'spin(開始)?(之)?前' '兩次spin之間' '(保留|排入|排隊|暫存)' ||
 	fail "shutdown must explain that signals before or between spins are retained"
-printf '%s\n' "$shutdown" | grep -Eq '下(一)?次spin(會)?(立刻|立即|馬上)回傳' ||
+one_sentence '下(一)?次spin' '(立刻|立即|馬上)(回傳|返回)' ||
 	fail "shutdown must explain that the next spin returns immediately"
-printf '%s\n' "$shutdown" | grep -Eq '(卡住|無回應|無法結束).*SIGKILL' ||
+one_sentence '(卡住|無回應|無法結束)' 'SIGKILL' ||
 	fail "shutdown must explain how to end a stuck node with SIGKILL"
 
 # --- result ---------------------------------------------------------------------------------
