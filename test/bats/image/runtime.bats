@@ -67,14 +67,21 @@ repo_source_hashes() {
   [ -z "${output}" ]
 }
 
-smoke_rejects_missing_lib() {
-  local check="$1" lib="$2"
+run_smoke_check_after() {
+  local check="$1" setup="$2"
   [ "$(rs_build_status "${RUNTIME_TEST_TAG}")" = 0 ]
   run rs_in "${RUNTIME_TEST_TAG}" -- "
-    rm \"/opt/ros/\${ROS_DISTRO}/lib/${lib}\" || exit 2
+    set -e
+    ${setup}
     exec bats --tap --filter ${check} /smoke_test/"
-  echo "Removed ${lib} from the disposable container. Smoke exit=${status}"
+  echo "Smoke exit=${status}"
   echo "${output}"
+}
+
+smoke_rejects_missing_lib() {
+  local check="$1" lib="$2"
+  run_smoke_check_after "${check}" "rm \"/opt/ros/\${ROS_DISTRO}/lib/${lib}\""
+  echo "Removed ${lib} from the disposable container."
   [ "${status}" -eq 1 ]
   grep -E "^not ok [0-9]+ .*${check}" <<<"${output}"
   grep -F "${lib}" <<<"${output}"
@@ -89,15 +96,9 @@ smoke_rejects_missing_lib() {
 }
 
 run_node_ldd_with_fixture() {
-  local fixture="$1"
-  [ "$(rs_build_status "${RUNTIME_TEST_TAG}")" = 0 ]
-  run rs_in "${RUNTIME_TEST_TAG}" -- "
-    set -e
+  run_smoke_check_after node-ldd "
     cd /opt/app/install/${PKG}/lib/${PKG}
-    ${fixture}
-    exec bats --tap --filter node-ldd /smoke_test/"
-  echo "Smoke exit=${status}"
-  echo "${output}"
+    $1"
 }
 
 @test "runtime-test: node-ldd names the executable and missing symbol version even when ldd succeeds" {
